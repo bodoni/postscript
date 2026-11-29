@@ -2,9 +2,9 @@
 
 use std::io::Cursor;
 
-use crate::compact1::index::Subroutines;
-use crate::compact1::Operations;
 use crate::Result;
+use crate::compact1::Operations;
+use crate::compact1::index::Subroutines;
 
 /// A character-name-keyed record in a font set.
 #[derive(Clone, Debug)]

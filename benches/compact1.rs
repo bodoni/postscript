@@ -10,7 +10,7 @@ mod support;
 mod encoding {
     use postscript::compact1::Encoding;
     use random::Source;
-    use test::{black_box, Bencher};
+    use test::{Bencher, black_box};
 
     #[bench]
     fn get(bencher: &mut Bencher) {
@@ -32,7 +32,7 @@ mod encoding {
 mod operation {
     use postscript::compact1::Operator;
     use random::Source;
-    use test::{black_box, Bencher};
+    use test::{Bencher, black_box};
 
     #[bench]
     fn operator_default(bencher: &mut Bencher) {
@@ -93,7 +93,7 @@ mod operation {
 mod noto_sans {
     use test::Bencher;
 
-    use crate::support::{setup_font_set, Fixture};
+    use crate::support::{Fixture, setup_font_set};
 
     #[bench]
     fn font_set(bencher: &mut Bencher) {

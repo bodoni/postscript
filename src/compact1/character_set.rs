@@ -1,7 +1,7 @@
 //! The character sets.
 
-use crate::compact1::{GlyphID, StringID};
 use crate::Result;
+use crate::compact1::{GlyphID, StringID};
 
 /// A character set.
 #[derive(Clone, Debug)]
@@ -61,9 +61,9 @@ impl CharacterSet {
             CharacterSet::ISOAdobe => get_iso_adobe(glyph_id),
             CharacterSet::Expert => get_expert(glyph_id),
             CharacterSet::ExpertSubset => get_expert_subset(glyph_id),
-            CharacterSet::Format0(ref char_set) => char_set.get(glyph_id),
-            CharacterSet::Format1(ref char_set) => char_set.get(glyph_id),
-            CharacterSet::Format2(ref char_set) => char_set.get(glyph_id),
+            CharacterSet::Format0(char_set) => char_set.get(glyph_id),
+            CharacterSet::Format1(char_set) => char_set.get(glyph_id),
+            CharacterSet::Format2(char_set) => char_set.get(glyph_id),
         }
     }
 }

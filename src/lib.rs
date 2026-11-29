@@ -7,4 +7,4 @@ pub mod compact1;
 pub mod type1;
 pub mod type2;
 
-pub use typeface::{tape, value, walue, Error, Result};
+pub use typeface::{Error, Result, tape, value, walue};

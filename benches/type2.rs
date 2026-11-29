@@ -11,14 +11,14 @@ mod source_serif {
     use postscript::type2::Program;
     use test::Bencher;
 
-    use crate::support::{setup_font_set, Fixture};
+    use crate::support::{Fixture, setup_font_set};
 
     #[bench]
     fn program(bencher: &mut Bencher) {
         let set = setup_font_set(Fixture::SourceSerifPro);
         let global = &set.subroutines;
         let local = match &set.records[0] {
-            Record::CharacterNameKeyed(ref record) => &*record.subroutines,
+            Record::CharacterNameKeyed(record) => &*record.subroutines,
             _ => unreachable!(),
         };
         bencher.iter(|| {

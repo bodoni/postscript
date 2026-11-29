@@ -2,8 +2,8 @@
 
 use std::collections::HashMap;
 
-use crate::compact1::number::Number;
 use crate::Result;
+use crate::compact1::number::Number;
 
 /// An operand.
 pub type Operand = Number;

@@ -2,9 +2,9 @@
 
 use std::io::Cursor;
 
+use crate::Result;
 use crate::compact1::index::{CharacterStrings, Dictionaries, Subroutines};
 use crate::compact1::{GlyphID, Number, Operations, Operator, StringID};
-use crate::Result;
 
 /// A character-ID-keyed record in a font set.
 #[derive(Clone, Debug)]

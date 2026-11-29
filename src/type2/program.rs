@@ -1,8 +1,8 @@
 use std::io::Cursor;
 
-use crate::tape::Read;
-use crate::type2::{number, Operand, Operation, Operator};
 use crate::Result;
+use crate::tape::Read;
+use crate::type2::{Operand, Operation, Operator, number};
 
 /// A program.
 pub struct Program<'l> {

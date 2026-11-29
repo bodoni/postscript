@@ -27,9 +27,9 @@ macro_rules! get(
 pub mod character_id_keyed;
 pub mod character_name_keyed;
 
+use crate::Result;
 use crate::compact1::index::{CharacterStrings, Dictionaries, Names, Strings, Subroutines};
 use crate::compact1::{CharacterSet, Encoding, Header, Operations, Operator};
-use crate::Result;
 
 /// A font set.
 #[derive(Clone, Debug)]

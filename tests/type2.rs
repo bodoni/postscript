@@ -14,7 +14,7 @@ mod hirakatana {
     use postscript::compact1::font_set::Record;
     use postscript::type2::Program;
 
-    use crate::support::{setup_font_set, Fixture};
+    use crate::support::{Fixture, setup_font_set};
 
     #[test]
     fn one() {
@@ -22,7 +22,7 @@ mod hirakatana {
         let code = &set.character_strings[0][10];
         let global = &set.subroutines;
         let local = match &set.records[0] {
-            Record::CharacterNameKeyed(ref record) => &*record.subroutines,
+            Record::CharacterNameKeyed(record) => &*record.subroutines,
             _ => unreachable!(),
         };
         let mut program = Program::new(code, global, local);
@@ -46,14 +46,14 @@ mod source_serif {
     use postscript::compact1::font_set::Record;
     use postscript::type2::Program;
 
-    use crate::support::{setup_font_set, Fixture};
+    use crate::support::{Fixture, setup_font_set};
 
     #[test]
     fn all() {
         let set = setup_font_set(Fixture::SourceSerifPro);
         let global = &set.subroutines;
         let local = match &set.records[0] {
-            Record::CharacterNameKeyed(ref record) => &*record.subroutines,
+            Record::CharacterNameKeyed(record) => &*record.subroutines,
             _ => unreachable!(),
         };
         for code in set.character_strings[0].iter() {
@@ -68,7 +68,7 @@ mod source_serif {
         let code = &set.character_strings[0][134];
         let global = &set.subroutines;
         let local = match &set.records[0] {
-            Record::CharacterNameKeyed(ref record) => &*record.subroutines,
+            Record::CharacterNameKeyed(record) => &*record.subroutines,
             _ => unreachable!(),
         };
         let mut program = Program::new(code, global, local);

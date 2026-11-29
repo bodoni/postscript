@@ -11,7 +11,7 @@ macro_rules! operations(
 mod noto_sans_direct {
     use postscript::tape::Read;
 
-    use crate::support::{setup, Fixture};
+    use crate::support::{Fixture, setup};
 
     #[test]
     fn header() {
@@ -27,8 +27,8 @@ mod noto_sans_direct {
 
     #[test]
     fn names() {
-        use postscript::compact1::index::Names;
         use postscript::compact1::Header;
+        use postscript::compact1::index::Names;
 
         let mut tape = setup(Fixture::NotoSansJP);
         let position = ok!(tape.position());
@@ -41,8 +41,8 @@ mod noto_sans_direct {
 
     #[test]
     fn operations() {
-        use postscript::compact1::index::{Dictionaries, Names};
         use postscript::compact1::Header;
+        use postscript::compact1::index::{Dictionaries, Names};
 
         let mut tape = setup(Fixture::NotoSansJP);
         let position = ok!(tape.position());
@@ -71,7 +71,7 @@ mod noto_sans_direct {
 }
 
 mod noto_sans_indirect {
-    use crate::support::{setup_font_set, Fixture};
+    use crate::support::{Fixture, setup_font_set};
 
     #[test]
     fn character_strings() {
@@ -83,8 +83,8 @@ mod noto_sans_indirect {
 
     #[test]
     fn records() {
-        use postscript::compact1::font_set::character_id_keyed::Encoding;
         use postscript::compact1::font_set::Record;
+        use postscript::compact1::font_set::character_id_keyed::Encoding;
         use postscript::compact1::{Number, Operator};
 
         let set = setup_font_set(Fixture::NotoSansJP);
@@ -92,7 +92,7 @@ mod noto_sans_indirect {
         let strings = &set.strings;
         assert_eq!(records.len(), 1);
         let record = match &records[0] {
-            Record::CharacterIDKeyed(ref record) => record,
+            Record::CharacterIDKeyed(record) => record,
             _ => unreachable!(),
         };
         assert_eq!(ok!(strings.get(record.registry)), "Adobe");
@@ -157,7 +157,7 @@ mod noto_sans_indirect {
 }
 
 mod source_serif {
-    use crate::support::{setup_font_set, Fixture};
+    use crate::support::{Fixture, setup_font_set};
 
     #[test]
     fn header() {
@@ -275,7 +275,7 @@ mod source_serif {
             Subrs: [65],
         );
         match &tables[0] {
-            Record::CharacterNameKeyed(ref record) => {
+            Record::CharacterNameKeyed(record) => {
                 assert_eq!(record.operations, operations);
                 assert_eq!(record.subroutines.len(), 180);
             }

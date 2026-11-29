@@ -1,7 +1,7 @@
 //! The glyph encodings.
 
-use crate::compact1::{GlyphID, StringID};
 use crate::Result;
+use crate::compact1::{GlyphID, StringID};
 
 /// A glyph encoding.
 #[derive(Clone, Debug)]
@@ -73,9 +73,9 @@ impl Encoding {
         match self {
             Encoding::Standard => get_standard(glyph_id),
             Encoding::Expert => get_expert(glyph_id),
-            Encoding::Format0(ref encoding) => encoding.get(glyph_id),
-            Encoding::Format1(ref encoding) => encoding.get(glyph_id),
-            Encoding::FormatSupplemental(ref encoding) => encoding.get(glyph_id),
+            Encoding::Format0(encoding) => encoding.get(glyph_id),
+            Encoding::Format1(encoding) => encoding.get(glyph_id),
+            Encoding::FormatSupplemental(encoding) => encoding.get(glyph_id),
         }
     }
 }

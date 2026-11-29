@@ -421,8 +421,8 @@ fn get_standard_string(string_id: StringID) -> Option<&'static str> {
 
 #[cfg(test)]
 mod tests {
-    use super::get_standard_string;
     use super::NUMBER_OF_STANDARD_STRINGS;
+    use super::get_standard_string;
     use crate::compact1::StringID;
 
     #[test]
