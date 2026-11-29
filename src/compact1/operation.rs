@@ -124,6 +124,74 @@ impl PartialEq for Operations {
     }
 }
 
+impl crate::value::Write for Operations {
+    fn write<T: crate::tape::Write>(&self, tape: &mut T) -> Result<()> {
+        for (operator, operands) in self.iter() {
+            for operand in operands {
+                tape.give(operand)?;
+            }
+            tape.give(&operator)?;
+        }
+        Ok(())
+    }
+}
+
+impl<'l> crate::walue::Write<'l> for Operations {
+    /// Operations to override, whose integer operands are written using the fixed five-byte
+    /// encoding, so that the size of the result does not depend on the values. Those operations
+    /// that are not present are appended.
+    type Parameter = &'l [(Operator, Vec<Operand>)];
+
+    fn write<T: crate::tape::Write>(&self, tape: &mut T, overrides: Self::Parameter) -> Result<()> {
+        let mut pending = overrides.iter().map(|_| true).collect::<Vec<_>>();
+        for (operator, operands) in self.iter() {
+            match overrides.iter().position(|(other, _)| *other == operator) {
+                Some(index) => {
+                    pending[index] = false;
+                    write_fixed(tape, &overrides[index].1)?;
+                }
+                _ => {
+                    for operand in operands {
+                        tape.give(operand)?;
+                    }
+                }
+            }
+            tape.give(&operator)?;
+        }
+        for (index, (operator, operands)) in overrides.iter().enumerate() {
+            if pending[index] {
+                write_fixed(tape, operands)?;
+                tape.give(operator)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+fn write_fixed<T: crate::tape::Write>(tape: &mut T, operands: &[Operand]) -> Result<()> {
+    for operand in operands {
+        match operand {
+            Number::Integer(value) => {
+                tape.give(&0x1du8)?;
+                tape.give(value)?;
+            }
+            _ => tape.give(operand)?,
+        }
+    }
+    Ok(())
+}
+
+impl crate::value::Write for Operator {
+    fn write<T: crate::tape::Write>(&self, tape: &mut T) -> Result<()> {
+        let code = self.code();
+        if code > 0xff {
+            tape.give(&code)
+        } else {
+            tape.give(&(code as u8))
+        }
+    }
+}
+
 impl crate::value::Read for Operation {
     fn read<T: crate::tape::Read>(tape: &mut T) -> Result<Self> {
         let mut operands = vec![];
@@ -152,7 +220,7 @@ macro_rules! default(
 );
 
 macro_rules! operator {
-    (pub $name:ident { $($code:pat => $variant:ident $default:tt,)+ }) => (
+    (pub $name:ident { $($code:literal => $variant:ident $default:tt,)+ }) => (
         operator! { @define pub $name { $($variant,)+ } }
         operator! { @implement pub $name { $($code => $variant $default,)+ } }
     );
@@ -161,7 +229,7 @@ macro_rules! operator {
         #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
         pub enum $name { $($variant,)* }
     );
-    (@implement pub $name:ident { $($code:pat => $variant:ident $default:tt,)* }) => (impl $name {
+    (@implement pub $name:ident { $($code:literal => $variant:ident $default:tt,)* }) => (impl $name {
         #[doc(hidden)]
         pub fn from(code: u16) -> Result<Self> {
             use self::$name::*;
@@ -170,6 +238,15 @@ macro_rules! operator {
                 $($code => $variant,)+
                 code => raise!("found an unknown operator ({code})"),
             })
+        }
+
+        /// Return the code.
+        pub fn code(&self) -> u16 {
+            use self::$name::*;
+
+            match *self {
+                $($variant => $code,)+
+            }
         }
 
         /// Return the default operands.
@@ -261,5 +338,62 @@ operator! {
         0x0c25 => FDSelect [],
         0x0c26 => FontName [],
         // 0x0c27..=0x0cff => Reserved,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Cursor;
+
+    use super::{Number, Operations, Operator};
+    use crate::tape::{Read, Write};
+
+    #[test]
+    fn read() {
+        let mut tape = Cursor::new(vec![0x8b, 0x00, 0x8b, 0x8c, 0x8d, 0x0c, 0x1e]);
+        let operations = tape.take::<Operations>().unwrap();
+        assert_eq!(operations, expected());
+    }
+
+    #[test]
+    fn write() {
+        let mut tape = Cursor::new(vec![]);
+        tape.give(&expected()).unwrap();
+        assert_eq!(
+            tape.into_inner(),
+            [0x8b, 0x00, 0x8b, 0x8c, 0x8d, 0x0c, 0x1e]
+        );
+    }
+
+    #[test]
+    fn write_given() {
+        use crate::walue::Write;
+
+        let overrides = [
+            (Operator::Version, vec![Number::Integer(2000)]),
+            (Operator::CharStrings, vec![Number::Integer(-1)]),
+        ];
+        let mut tape = Cursor::new(vec![]);
+        expected().write(&mut tape, &overrides).unwrap();
+        assert_eq!(
+            tape.into_inner(),
+            [
+                0x1d, 0x00, 0x00, 0x07, 0xd0, 0x00, // Version
+                0x8b, 0x8c, 0x8d, 0x0c, 0x1e, // ROS
+                0x1d, 0xff, 0xff, 0xff, 0xff, 0x11, // CharStrings
+            ]
+        );
+    }
+
+    fn expected() -> Operations {
+        [
+            (Operator::Version, vec![Number::Integer(0)]),
+            (
+                Operator::ROS,
+                vec![Number::Integer(0), Number::Integer(1), Number::Integer(2)],
+            ),
+        ]
+        .into_iter()
+        .collect()
     }
 }

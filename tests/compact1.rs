@@ -283,3 +283,83 @@ mod source_serif {
         }
     }
 }
+
+mod write {
+    use std::io::Cursor;
+
+    use postscript::compact1::font_set::Record;
+    use postscript::compact1::index::Dictionaries;
+    use postscript::compact1::{FontSet, Header, Operations};
+    use postscript::tape::{Read, Write};
+
+    use crate::support::{Fixture, setup, setup_font_set};
+
+    #[test]
+    fn operations() {
+        for fixture in [
+            Fixture::Hirakatana,
+            Fixture::NotoSansJP,
+            Fixture::SourceSerifPro,
+        ] {
+            let set = setup_font_set(fixture);
+            for operations in collect(&set) {
+                let mut tape = Cursor::new(vec![]);
+                ok!(tape.give(operations));
+                ok!(tape.jump(0));
+                assert_eq!(ok!(tape.take::<Operations>()), *operations);
+            }
+        }
+    }
+
+    #[test]
+    fn operations_given() {
+        use postscript::compact1::Operator;
+        use postscript::walue::Write;
+
+        // Offsets are expected to be encoded using the fixed five-byte encoding, and the rest using
+        // the shortest encoding. The other fixtures deviate: NotoSansJP encodes string identifiers
+        // using three bytes and reals with trailing digits, and SourceSerifPro encodes some offsets
+        // using three bytes.
+        const OFFSETS: [Operator; 6] = [
+            Operator::CharSet,
+            Operator::Encoding,
+            Operator::CharStrings,
+            Operator::Private,
+            Operator::FDArray,
+            Operator::FDSelect,
+        ];
+        for fixture in [Fixture::Hirakatana] {
+            let mut file = setup(fixture);
+            let position = ok!(file.position());
+            let header = ok!(file.take::<Header>());
+            ok!(file.jump(position + header.header_size as u64));
+            let _ = ok!(file.take::<postscript::compact1::index::Names>());
+            let dictionaries = ok!(file.take::<Dictionaries>());
+            for (index, data) in dictionaries.iter().enumerate() {
+                let operations = ok!(dictionaries.get(index));
+                let overrides = OFFSETS
+                    .iter()
+                    .filter(|operator| operations.contains_key(operator))
+                    .map(|operator| (*operator, ok!(operations.get(*operator)).to_vec()))
+                    .collect::<Vec<_>>();
+                let mut tape = Cursor::new(vec![]);
+                ok!(operations.write(&mut tape, &overrides));
+                assert_eq!(tape.into_inner(), *data);
+            }
+        }
+    }
+
+    fn collect(set: &FontSet) -> Vec<&Operations> {
+        let mut values = set.operations.iter().collect::<Vec<_>>();
+        for record in set.records.iter() {
+            match record {
+                Record::CharacterIDKeyed(record) => {
+                    values.extend(record.operations.iter());
+                    values.extend(record.records.iter().map(|record| &record.operations));
+                }
+                Record::CharacterNameKeyed(record) => values.push(&record.operations),
+            }
+        }
+        values
+    }
+}
