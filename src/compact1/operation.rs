@@ -9,8 +9,13 @@ use crate::Result;
 pub type Operand = Number;
 
 /// A collection of operations.
+///
+/// The operations are stored in the order of appearance.
 #[derive(Clone, Debug, Default)]
-pub struct Operations(pub HashMap<Operator, Vec<Operand>>);
+pub struct Operations {
+    operands: HashMap<Operator, Vec<Operand>>,
+    operators: Vec<Operator>,
+}
 
 struct Operation(Operator, Vec<Operand>);
 
@@ -18,10 +23,39 @@ impl Operations {
     /// Return the operands of an operation.
     #[inline]
     pub fn get(&self, operator: Operator) -> Option<&[Operand]> {
-        match self.0.get(&operator) {
+        match self.operands.get(&operator) {
             Some(operands) => Some(operands),
             _ => operator.default(),
         }
+    }
+
+    /// Insert an operation.
+    ///
+    /// If the operation is already present, the operands are replaced, and the position is
+    /// retained. Otherwise, the operation is appended.
+    pub fn insert(&mut self, operator: Operator, operands: Vec<Operand>) -> Option<Vec<Operand>> {
+        let previous = self.operands.insert(operator, operands);
+        if previous.is_none() {
+            self.operators.push(operator);
+        }
+        previous
+    }
+
+    /// Iterate over the operations in the order of appearance.
+    #[inline]
+    pub fn iter(&self) -> impl Iterator<Item = (Operator, &[Operand])> {
+        self.operators
+            .iter()
+            .map(|operator| (*operator, self.operands[operator].as_slice()))
+    }
+
+    /// Remove an operation.
+    pub fn remove(&mut self, operator: Operator) -> Option<Vec<Operand>> {
+        let previous = self.operands.remove(&operator);
+        if previous.is_some() {
+            self.operators.retain(|other| *other != operator);
+        }
+        previous
     }
 
     #[doc(hidden)]
@@ -53,7 +87,7 @@ impl crate::value::Read for Operations {
     fn read<T: crate::tape::Read>(tape: &mut T) -> Result<Self> {
         use std::io::ErrorKind;
 
-        let mut operations = HashMap::new();
+        let mut operations = Operations::default();
         loop {
             match tape.take() {
                 Ok(Operation(operator, operands)) => {
@@ -61,7 +95,7 @@ impl crate::value::Read for Operations {
                 }
                 Err(error) => {
                     if error.kind() == ErrorKind::UnexpectedEof {
-                        return Ok(Operations(operations));
+                        return Ok(operations);
                     } else {
                         return Err(error);
                     }
@@ -71,7 +105,24 @@ impl crate::value::Read for Operations {
     }
 }
 
-dereference! { Operations::0 => HashMap<Operator, Vec<Operand>> }
+dereference! { @immutable Operations::operands => HashMap<Operator, Vec<Operand>> }
+
+impl FromIterator<(Operator, Vec<Operand>)> for Operations {
+    fn from_iter<T: IntoIterator<Item = (Operator, Vec<Operand>)>>(iterator: T) -> Self {
+        let mut operations = Operations::default();
+        for (operator, operands) in iterator {
+            operations.insert(operator, operands);
+        }
+        operations
+    }
+}
+
+impl PartialEq for Operations {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        self.iter().eq(other.iter())
+    }
+}
 
 impl crate::value::Read for Operation {
     fn read<T: crate::tape::Read>(tape: &mut T) -> Result<Self> {

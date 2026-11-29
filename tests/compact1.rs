@@ -4,7 +4,7 @@ mod support;
 macro_rules! operations(
     ($($operator:ident: [$($operand:expr),*],)*) => ({
         use postscript::compact1::{Operations, Operator};
-        Operations(vec![$((Operator::$operator, vec![$($operand.into()),*]),)*].into_iter().collect())
+        vec![$((Operator::$operator, vec![$($operand.into()),*]),)*].into_iter().collect::<Operations>()
     });
 );
 
@@ -66,7 +66,7 @@ mod noto_sans_direct {
             FDSelect: [42687],
             FDArray: [43013],
         );
-        assert_eq!(table[0].0, operations.0);
+        assert_eq!(table[0], operations);
     }
 }
 
@@ -110,7 +110,7 @@ mod noto_sans_indirect {
             FontName: [396],
             Private: [32, 3978751],
         );
-        assert_eq!(record.operations[0].0, operations.0);
+        assert_eq!(record.operations[0], operations);
         assert_eq!(
             ok!(strings.get(ok!(
                 ok!(record.operations[0].get(Operator::FontName))[0].try_into()
@@ -144,7 +144,7 @@ mod noto_sans_indirect {
             DefaultWidthX: [1000],
             Subrs: [32],
         );
-        assert_eq!(record.records[0].operations.0, operations.0);
+        assert_eq!(record.records[0].operations, operations);
         let operations = operations!(
             BlueValues: [-250, 0, 1350, 0],
             StdHW: [78],
@@ -152,7 +152,7 @@ mod noto_sans_indirect {
             LanguageGroup: [1],
             DefaultWidthX: [500],
         );
-        assert_eq!(record.records[7].operations.0, operations.0);
+        assert_eq!(record.records[7].operations, operations);
     }
 }
 
@@ -194,7 +194,7 @@ mod source_serif {
             CharStrings: [8917],
             Private: [65, 33671],
         );
-        assert_eq!(table[0].0, operations.0);
+        assert_eq!(table[0], operations);
     }
 
     #[test]
@@ -276,7 +276,7 @@ mod source_serif {
         );
         match &tables[0] {
             Record::CharacterNameKeyed(ref record) => {
-                assert_eq!(record.operations.0, operations.0);
+                assert_eq!(record.operations, operations);
                 assert_eq!(record.subroutines.len(), 180);
             }
             _ => unreachable!(),
