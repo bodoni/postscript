@@ -295,6 +295,48 @@ mod write {
     use crate::support::{Fixture, setup, setup_font_set};
 
     #[test]
+    fn indices() {
+        use postscript::compact1::Operator;
+        use postscript::compact1::index::{CharacterStrings, Index, Names, Strings, Subroutines};
+
+        for fixture in [
+            Fixture::Hirakatana,
+            Fixture::NotoSansJP,
+            Fixture::SourceSerifPro,
+        ] {
+            let mut file = setup(fixture);
+            let position = ok!(file.position());
+            let header = ok!(file.take::<Header>());
+            ok!(file.jump(position + header.header_size as u64));
+            check(&mut file, |tape| ok!(tape.take::<Names>()).0);
+            let dictionaries = check(&mut file, |tape| ok!(tape.take::<Dictionaries>()).0);
+            check(&mut file, |tape| ok!(tape.take::<Strings>()).0);
+            check(&mut file, |tape| ok!(tape.take::<Subroutines>()).0);
+            let operations = ok!(Dictionaries(dictionaries).get(0));
+            let offset = match ok!(operations.get(Operator::CharStrings)) {
+                [postscript::compact1::Number::Integer(offset)] => *offset as u64,
+                _ => unreachable!(),
+            };
+            ok!(file.jump(position + offset));
+            check(&mut file, |tape| {
+                ok!(tape.take_given::<CharacterStrings>(2)).0
+            });
+        }
+
+        fn check<T: Read, F: FnOnce(&mut T) -> Index>(tape: &mut T, read: F) -> Index {
+            let start = ok!(tape.position());
+            let index = read(tape);
+            let end = ok!(tape.position());
+            ok!(tape.jump(start));
+            let data = ok!(tape.take_bytes((end - start) as usize));
+            let mut cursor = Cursor::new(vec![]);
+            ok!(cursor.give(&index));
+            assert_eq!(cursor.into_inner(), data);
+            index
+        }
+    }
+
+    #[test]
     fn operations() {
         for fixture in [
             Fixture::Hirakatana,

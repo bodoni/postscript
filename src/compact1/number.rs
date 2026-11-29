@@ -148,11 +148,13 @@ mod tests {
     use super::Number;
     use crate::tape::{Read, Write};
 
+    macro_rules! ok(($result:expr) => ($result.unwrap()));
+
     #[test]
     fn read_integer() {
         macro_rules! read(
             ($tape:expr) => (
-                match $tape.take().unwrap() {
+                match ok!($tape.take()) {
                     Number::Integer(value) => value,
                     _ => unreachable!(),
                 }
@@ -191,7 +193,7 @@ mod tests {
     fn read_real() {
         macro_rules! read(
             ($tape:expr) => (
-                match $tape.take().unwrap() {
+                match ok!($tape.take()) {
                     Number::Real(value) => value,
                     _ => unreachable!(),
                 }
@@ -210,7 +212,7 @@ mod tests {
         macro_rules! write(
             ($value:expr) => ({
                 let mut tape = Cursor::new(vec![]);
-                tape.give(&Number::Integer($value)).unwrap();
+                ok!(tape.give(&Number::Integer($value)));
                 tape.into_inner()
             })
         );
@@ -258,7 +260,7 @@ mod tests {
             i32::MIN,
         ] {
             let mut tape = Cursor::new(write!(value));
-            assert_eq!(tape.take::<Number>().unwrap(), Number::Integer(value));
+            assert_eq!(ok!(tape.take::<Number>()), Number::Integer(value));
         }
     }
 
@@ -267,7 +269,7 @@ mod tests {
         macro_rules! write(
             ($value:expr) => ({
                 let mut tape = Cursor::new(vec![]);
-                tape.give(&Number::Real($value)).unwrap();
+                ok!(tape.give(&Number::Real($value)));
                 tape.into_inner()
             })
         );
@@ -291,7 +293,7 @@ mod tests {
             1234.5678,
         ] {
             let mut tape = Cursor::new(write!(value));
-            assert_eq!(tape.take::<Number>().unwrap(), Number::Real(value));
+            assert_eq!(ok!(tape.take::<Number>()), Number::Real(value));
         }
 
         let mut tape = Cursor::new(vec![]);

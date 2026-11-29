@@ -348,17 +348,19 @@ mod tests {
     use super::{Number, Operations, Operator};
     use crate::tape::{Read, Write};
 
+    macro_rules! ok(($result:expr) => ($result.unwrap()));
+
     #[test]
     fn read() {
         let mut tape = Cursor::new(vec![0x8b, 0x00, 0x8b, 0x8c, 0x8d, 0x0c, 0x1e]);
-        let operations = tape.take::<Operations>().unwrap();
+        let operations = ok!(tape.take::<Operations>());
         assert_eq!(operations, expected());
     }
 
     #[test]
     fn write() {
         let mut tape = Cursor::new(vec![]);
-        tape.give(&expected()).unwrap();
+        ok!(tape.give(&expected()));
         assert_eq!(
             tape.into_inner(),
             [0x8b, 0x00, 0x8b, 0x8c, 0x8d, 0x0c, 0x1e]
@@ -374,7 +376,7 @@ mod tests {
             (Operator::CharStrings, vec![Number::Integer(-1)]),
         ];
         let mut tape = Cursor::new(vec![]);
-        expected().write(&mut tape, &overrides).unwrap();
+        ok!(expected().write(&mut tape, &overrides));
         assert_eq!(
             tape.into_inner(),
             [
