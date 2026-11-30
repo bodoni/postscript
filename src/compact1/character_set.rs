@@ -36,6 +36,7 @@ pub struct CharacterSet2 {
 }
 
 table! {
+    @write
     /// A range of a character set in format 1.
     #[derive(Copy)]
     pub Range1 {
@@ -45,6 +46,7 @@ table! {
 }
 
 table! {
+    @write
     /// A range of a character set in format 2.
     #[derive(Copy)]
     pub Range2 {
@@ -81,10 +83,30 @@ impl crate::walue::Read<'static> for CharacterSet {
     }
 }
 
+impl crate::value::Write for CharacterSet {
+    fn write<T: crate::tape::Write>(&self, tape: &mut T) -> Result<()> {
+        match self {
+            // The predefined character sets are not stored; they are referred to from the top
+            // dictionary.
+            CharacterSet::ISOAdobe | CharacterSet::Expert | CharacterSet::ExpertSubset => Ok(()),
+            CharacterSet::Format0(char_set) => tape.give(char_set),
+            CharacterSet::Format1(char_set) => tape.give(char_set),
+            CharacterSet::Format2(char_set) => tape.give(char_set),
+        }
+    }
+}
+
 impl CharacterSet0 {
     #[inline]
     fn get(&self, _: GlyphID) -> Option<&'static str> {
         None
+    }
+}
+
+impl crate::value::Write for CharacterSet0 {
+    fn write<T: crate::tape::Write>(&self, tape: &mut T) -> Result<()> {
+        tape.give(&0u8)?;
+        tape.give(&*self.glyphs)
     }
 }
 
@@ -107,6 +129,13 @@ impl CharacterSet1 {
     #[inline]
     fn get(&self, _: GlyphID) -> Option<&'static str> {
         None
+    }
+}
+
+impl crate::value::Write for CharacterSet1 {
+    fn write<T: crate::tape::Write>(&self, tape: &mut T) -> Result<()> {
+        tape.give(&1u8)?;
+        tape.give(&*self.ranges)
     }
 }
 
@@ -137,6 +166,13 @@ impl CharacterSet2 {
     #[inline]
     fn get(&self, _: GlyphID) -> Option<&'static str> {
         None
+    }
+}
+
+impl crate::value::Write for CharacterSet2 {
+    fn write<T: crate::tape::Write>(&self, tape: &mut T) -> Result<()> {
+        tape.give(&2u8)?;
+        tape.give(&*self.ranges)
     }
 }
 
@@ -659,4 +695,65 @@ fn get_expert_subset(glyph_id: GlyphID) -> Option<&'static str> {
         346 => "commainferior",
         _ => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Cursor;
+
+    use super::{CharacterSet, CharacterSet0, CharacterSet1, CharacterSet2, Range1, Range2};
+    use crate::tape::{Read, Write};
+
+    macro_rules! ok(($result:expr) => ($result.unwrap()));
+
+    #[test]
+    fn write() {
+        let mut tape = Cursor::new(vec![]);
+        ok!(tape.give(&CharacterSet::ISOAdobe));
+        ok!(tape.give(&CharacterSet::Expert));
+        ok!(tape.give(&CharacterSet::ExpertSubset));
+        assert!(tape.into_inner().is_empty());
+
+        let set = CharacterSet0 {
+            format: 0,
+            glyphs: vec![1, 2, 300],
+        };
+        let mut tape = Cursor::new(vec![]);
+        ok!(tape.give(&set));
+        assert_eq!(tape.get_ref(), &[0, 0, 1, 0, 2, 1, 44]);
+        ok!(tape.jump(0));
+        assert_eq!(ok!(tape.take_given::<CharacterSet0>(4)).glyphs, set.glyphs);
+
+        let set = CharacterSet1 {
+            format: 1,
+            ranges: vec![
+                Range1 {
+                    first_string_id: 1,
+                    left_count: 2,
+                },
+                Range1 {
+                    first_string_id: 300,
+                    left_count: 0,
+                },
+            ],
+        };
+        let mut tape = Cursor::new(vec![]);
+        ok!(tape.give(&set));
+        assert_eq!(tape.get_ref(), &[1, 0, 1, 2, 1, 44, 0]);
+        ok!(tape.jump(0));
+        assert_eq!(ok!(tape.take_given::<CharacterSet1>(5)).ranges.len(), 2);
+
+        let set = CharacterSet2 {
+            format: 2,
+            ranges: vec![Range2 {
+                first_string_id: 1,
+                left_count: 300,
+            }],
+        };
+        let mut tape = Cursor::new(vec![]);
+        ok!(tape.give(&set));
+        assert_eq!(tape.get_ref(), &[2, 0, 1, 1, 44]);
+        ok!(tape.jump(0));
+        assert_eq!(ok!(tape.take_given::<CharacterSet2>(302)).ranges.len(), 1);
+    }
 }

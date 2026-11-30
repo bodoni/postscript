@@ -14,6 +14,7 @@ pub enum Encoding {
 }
 
 table! {
+    @write
     /// An encoding in format 0.
     pub Encoding0 { // Format 0
         format     (u8) = { 0 }, // format
@@ -26,6 +27,7 @@ table! {
 }
 
 table! {
+    @write
     /// An encoding in format 1.
     pub Encoding1 { // Format 1
         format      (u8) = { 1 }, // format
@@ -38,6 +40,7 @@ table! {
 }
 
 table! {
+    @write
     /// An encoding in the supplemental format.
     pub EncodingSupplemental { // Supplemental Encoding Data
         format           (u8),
@@ -50,6 +53,7 @@ table! {
 }
 
 table! {
+    @write
     /// A range of an encoding in format 1.
     #[derive(Copy)]
     pub Range1 {
@@ -59,6 +63,7 @@ table! {
 }
 
 table! {
+    @write
     /// A supplement of an encoding in the supplemental format.
     #[derive(Copy)]
     pub Supplement {
@@ -76,6 +81,19 @@ impl Encoding {
             Encoding::Format0(encoding) => encoding.get(glyph_id),
             Encoding::Format1(encoding) => encoding.get(glyph_id),
             Encoding::FormatSupplemental(encoding) => encoding.get(glyph_id),
+        }
+    }
+}
+
+impl crate::value::Write for Encoding {
+    fn write<T: crate::tape::Write>(&self, tape: &mut T) -> Result<()> {
+        match self {
+            // The predefined encodings are not stored; they are referred to from the top
+            // dictionary.
+            Encoding::Standard | Encoding::Expert => Ok(()),
+            Encoding::Format0(encoding) => tape.give(encoding),
+            Encoding::Format1(encoding) => tape.give(encoding),
+            Encoding::FormatSupplemental(encoding) => tape.give(encoding),
         }
     }
 }
@@ -641,4 +659,53 @@ fn get_expert(glyph_id: GlyphID) -> Option<StringID> {
         254 => 377 => "Thornsmall",
         255 => 378 => "Ydieresissmall",
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Cursor;
+
+    use super::{Encoding, Encoding0, Encoding1, Range1};
+    use crate::tape::{Read, Write};
+
+    macro_rules! ok(($result:expr) => ($result.unwrap()));
+
+    #[test]
+    fn write() {
+        let mut tape = Cursor::new(vec![]);
+        ok!(tape.give(&Encoding::Standard));
+        ok!(tape.give(&Encoding::Expert));
+        assert!(tape.into_inner().is_empty());
+
+        let encoding = Encoding::Format0(Encoding0 {
+            format: 0,
+            code_count: 3,
+            codes: vec![65, 66, 67],
+        });
+        let mut tape = Cursor::new(vec![]);
+        ok!(tape.give(&encoding));
+        assert_eq!(tape.get_ref(), &[0, 3, 65, 66, 67]);
+        ok!(tape.jump(0));
+        match ok!(tape.take::<Encoding>()) {
+            Encoding::Format0(encoding) => assert_eq!(encoding.codes, [65, 66, 67]),
+            _ => unreachable!(),
+        }
+
+        let encoding = Encoding::Format1(Encoding1 {
+            format: 1,
+            range_count: 1,
+            ranges: vec![Range1 {
+                first_code: 65,
+                left_count: 2,
+            }],
+        });
+        let mut tape = Cursor::new(vec![]);
+        ok!(tape.give(&encoding));
+        assert_eq!(tape.get_ref(), &[1, 1, 65, 2]);
+        ok!(tape.jump(0));
+        match ok!(tape.take::<Encoding>()) {
+            Encoding::Format1(encoding) => assert_eq!(encoding.ranges.len(), 1),
+            _ => unreachable!(),
+        }
+    }
 }

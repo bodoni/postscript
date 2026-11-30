@@ -9,6 +9,7 @@ use postscript::value::Read;
 
 macro_rules! ok(($result:expr) => ($result.unwrap()));
 
+#[derive(Clone, Copy)]
 pub enum Fixture {
     Hirakatana,
     NotoSansJP,

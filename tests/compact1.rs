@@ -297,7 +297,7 @@ mod write {
     #[test]
     fn indices() {
         use postscript::compact1::Operator;
-        use postscript::compact1::index::{CharacterStrings, Index, Names, Strings, Subroutines};
+        use postscript::compact1::index::{CharacterStrings, Names, Strings, Subroutines};
 
         for fixture in [
             Fixture::Hirakatana,
@@ -321,18 +321,6 @@ mod write {
             check(&mut file, |tape| {
                 ok!(tape.take_given::<CharacterStrings>(2)).0
             });
-        }
-
-        fn check<T: Read, F: FnOnce(&mut T) -> Index>(tape: &mut T, read: F) -> Index {
-            let start = ok!(tape.position());
-            let index = read(tape);
-            let end = ok!(tape.position());
-            ok!(tape.jump(start));
-            let data = ok!(tape.take_bytes((end - start) as usize));
-            let mut cursor = Cursor::new(vec![]);
-            ok!(cursor.give(&index));
-            assert_eq!(cursor.into_inner(), data);
-            index
         }
     }
 
@@ -389,6 +377,63 @@ mod write {
                 assert_eq!(tape.into_inner(), *data);
             }
         }
+    }
+
+    #[test]
+    fn structures() {
+        use postscript::compact1::font_set::Record;
+        use postscript::compact1::font_set::character_id_keyed::Encoding as DictionaryEncoding;
+        use postscript::compact1::{CharacterSet, Encoding, Operator};
+
+        for fixture in [
+            Fixture::Hirakatana,
+            Fixture::NotoSansJP,
+            Fixture::SourceSerifPro,
+        ] {
+            let set = setup_font_set(fixture);
+            let glyph_count = set.character_strings[0].count as usize;
+            let operations = &set.operations[0];
+            let offset = |operator| match ok!(operations.get(operator)) {
+                [postscript::compact1::Number::Integer(offset)] => *offset as u64,
+                _ => unreachable!(),
+            };
+
+            let mut file = setup(fixture);
+            let position = ok!(file.position());
+            check(&mut file, |tape| ok!(tape.take::<Header>()));
+
+            ok!(file.jump(position + offset(Operator::CharSet)));
+            check(&mut file, |tape| {
+                ok!(tape.take_given::<CharacterSet>(glyph_count))
+            });
+
+            assert_eq!(offset(Operator::Encoding), 0);
+            check(&mut file, |_| Encoding::Standard);
+
+            if let Record::CharacterIDKeyed(_) = &set.records[0] {
+                ok!(file.jump(position + offset(Operator::FDSelect)));
+                check(&mut file, |tape| {
+                    ok!(tape.take_given::<DictionaryEncoding>(&set.character_strings[0]))
+                });
+            }
+        }
+    }
+
+    fn check<T, U, F>(tape: &mut T, read: F) -> U
+    where
+        T: Read,
+        U: postscript::value::Write,
+        F: FnOnce(&mut T) -> U,
+    {
+        let start = ok!(tape.position());
+        let value = read(tape);
+        let end = ok!(tape.position());
+        ok!(tape.jump(start));
+        let data = ok!(tape.take_bytes((end - start) as usize));
+        let mut cursor = Cursor::new(vec![]);
+        ok!(cursor.give(&value));
+        assert_eq!(cursor.into_inner(), data);
+        value
     }
 
     fn collect(set: &FontSet) -> Vec<&Operations> {

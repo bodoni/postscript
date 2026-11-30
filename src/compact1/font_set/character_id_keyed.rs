@@ -41,6 +41,7 @@ pub struct Encoding0 {
 }
 
 table! {
+    @write
     /// A glyph-to-dictionary encoding in format 3.
     pub Encoding3 {
         format      (u8 ) = { 3 }, // format
@@ -55,6 +56,7 @@ table! {
 }
 
 table! {
+    @write
     /// A range of a glyph-to-dictionary encoding in format 3.
     #[derive(Copy)]
     pub Range3 {
@@ -117,6 +119,22 @@ impl<'l> crate::walue::Read<'l> for RecordInner {
     }
 }
 
+impl crate::value::Write for Encoding {
+    fn write<T: crate::tape::Write>(&self, tape: &mut T) -> Result<()> {
+        match self {
+            Encoding::Format0(encoding) => tape.give(encoding),
+            Encoding::Format3(encoding) => tape.give(encoding),
+        }
+    }
+}
+
+impl crate::value::Write for Encoding0 {
+    fn write<T: crate::tape::Write>(&self, tape: &mut T) -> Result<()> {
+        tape.give(&0u8)?;
+        tape.give_bytes(&self.dictionary_ids)
+    }
+}
+
 impl<'l> crate::walue::Read<'l> for Encoding {
     type Parameter = &'l CharacterStrings;
 
@@ -147,5 +165,45 @@ impl<'l> crate::walue::Read<'l> for Encoding0 {
             format,
             dictionary_ids: tape.take_given(character_strings.count as usize)?,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Cursor;
+
+    use super::{Encoding, Encoding0, Encoding3, Range3};
+    use crate::tape::Write;
+
+    macro_rules! ok(($result:expr) => ($result.unwrap()));
+
+    #[test]
+    fn write() {
+        let encoding = Encoding::Format0(Encoding0 {
+            format: 0,
+            dictionary_ids: vec![0, 1, 1],
+        });
+        let mut tape = Cursor::new(vec![]);
+        ok!(tape.give(&encoding));
+        assert_eq!(tape.into_inner(), [0, 0, 1, 1]);
+
+        let encoding = Encoding::Format3(Encoding3 {
+            format: 3,
+            range_count: 2,
+            ranges: vec![
+                Range3 {
+                    first_glyph_id: 0,
+                    dictionary_id: 0,
+                },
+                Range3 {
+                    first_glyph_id: 1,
+                    dictionary_id: 1,
+                },
+            ],
+            glyph_count: 3,
+        });
+        let mut tape = Cursor::new(vec![]);
+        ok!(tape.give(&encoding));
+        assert_eq!(tape.into_inner(), [3, 0, 2, 0, 0, 0, 0, 1, 1, 0, 3]);
     }
 }
