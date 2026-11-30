@@ -29,7 +29,7 @@ pub mod character_name_keyed;
 
 use crate::Result;
 use crate::compact1::index::{CharacterStrings, Dictionaries, Names, Strings, Subroutines};
-use crate::compact1::{CharacterSet, Encoding, Header, Operations, Operator};
+use crate::compact1::{CharacterSet, Encoding, Header, Operand, Operations, Operator};
 
 /// A font set.
 #[derive(Clone, Debug)]
@@ -115,6 +115,174 @@ impl crate::value::Read for FontSet {
     }
 }
 
+impl crate::value::Write for FontSet {
+    /// Write the font set.
+    ///
+    /// The structures are written in the order given in the standard, except for the character
+    /// strings, which are written last. Offsets in dictionaries are written using the fixed
+    /// five-byte encoding. Only font sets with a single font are supported.
+    fn write<T: crate::tape::Write>(&self, tape: &mut T) -> Result<()> {
+        use crate::compact1::index::Index;
+        use crate::walue;
+
+        #[derive(Default)]
+        struct Offsets {
+            character_set: i32,
+            encoding: i32,
+            dictionary_encoding: i32,
+            dictionaries: i32,
+            privates: Vec<i32>,
+            character_strings: i32,
+        }
+
+        if self.operations.len() != 1
+            || self.encodings.len() != 1
+            || self.character_strings.len() != 1
+            || self.character_sets.len() != 1
+            || self.records.len() != 1
+        {
+            raise!("found a font set with a number of fonts other than one");
+        }
+
+        let names = self.names.to_bytes()?;
+        let strings = self.strings.to_bytes()?;
+        let subroutines = self.subroutines.to_bytes()?;
+        let character_set = self.character_sets[0].to_bytes()?;
+        let encoding = self.encodings[0].to_bytes()?;
+        let character_strings = self.character_strings[0].to_bytes()?;
+
+        // The private dictionaries are written with their local subroutines immediately after,
+        // so the offset to the latter equals the size of the former.
+        let mut privates = vec![];
+        let mut private_subroutines = vec![];
+        match &self.records[0] {
+            Record::CharacterIDKeyed(record) => {
+                for inner in record.records.iter() {
+                    privates.push(serialize(&inner.operations, &inner.subroutines)?);
+                    private_subroutines.push(inner.subroutines.to_bytes()?);
+                }
+            }
+            Record::CharacterNameKeyed(record) => {
+                privates.push(serialize(&record.operations, &record.subroutines)?);
+                private_subroutines.push(record.subroutines.to_bytes()?);
+            }
+        }
+
+        // The sizes of the top and font dictionaries do not depend on the offsets, so they are
+        // computed with placeholders first.
+        let top_overrides = |offsets: &Offsets| -> Vec<(Operator, Vec<Operand>)> {
+            let mut overrides = vec![];
+            if !character_set.is_empty() {
+                overrides.push((Operator::CharSet, vec![offsets.character_set.into()]));
+            }
+            if !encoding.is_empty() {
+                overrides.push((Operator::Encoding, vec![offsets.encoding.into()]));
+            }
+            overrides.push((
+                Operator::CharStrings,
+                vec![offsets.character_strings.into()],
+            ));
+            match &self.records[0] {
+                Record::CharacterIDKeyed(_) => {
+                    overrides.push((Operator::FDSelect, vec![offsets.dictionary_encoding.into()]));
+                    overrides.push((Operator::FDArray, vec![offsets.dictionaries.into()]));
+                }
+                Record::CharacterNameKeyed(_) => {
+                    overrides.push((
+                        Operator::Private,
+                        vec![
+                            (privates[0].len() as i32).into(),
+                            offsets.privates[0].into(),
+                        ],
+                    ));
+                }
+            }
+            overrides
+        };
+        let serialize_top = |offsets: &Offsets| -> Result<Vec<u8>> {
+            let top = walue::Write::to_bytes(&self.operations[0], &top_overrides(offsets))?;
+            Index {
+                count: 1,
+                offset_size: 0,
+                offsets: vec![],
+                data: vec![top],
+            }
+            .to_bytes()
+        };
+        let serialize_dictionaries = |offsets: &Offsets| -> Result<(Vec<u8>, Vec<u8>)> {
+            match &self.records[0] {
+                Record::CharacterIDKeyed(record) => {
+                    let mut data = vec![];
+                    for (i, operations) in record.operations.iter().enumerate() {
+                        let overrides = [(
+                            Operator::Private,
+                            vec![
+                                (privates[i].len() as i32).into(),
+                                offsets.privates[i].into(),
+                            ],
+                        )];
+                        data.push(walue::Write::to_bytes(operations, &overrides)?);
+                    }
+                    let dictionaries = Index {
+                        count: data.len() as u16,
+                        offset_size: 0,
+                        offsets: vec![],
+                        data,
+                    }
+                    .to_bytes()?;
+                    Ok((record.encoding.to_bytes()?, dictionaries))
+                }
+                _ => Ok((vec![], vec![])),
+            }
+        };
+
+        let placeholders = Offsets {
+            privates: vec![0; privates.len()],
+            ..Default::default()
+        };
+        let top_size = serialize_top(&placeholders)?.len();
+        let (dictionary_encoding, dictionaries) = serialize_dictionaries(&placeholders)?;
+
+        let mut offsets = Offsets::default();
+        let mut position = self.header.header_size as i32;
+        position += names.len() as i32;
+        position += top_size as i32;
+        position += strings.len() as i32;
+        position += subroutines.len() as i32;
+        offsets.encoding = position;
+        position += encoding.len() as i32;
+        offsets.character_set = position;
+        position += character_set.len() as i32;
+        offsets.dictionary_encoding = position;
+        position += dictionary_encoding.len() as i32;
+        offsets.dictionaries = position;
+        position += dictionaries.len() as i32;
+        for (private, subroutines) in privates.iter().zip(private_subroutines.iter()) {
+            offsets.privates.push(position);
+            position += private.len() as i32;
+            position += subroutines.len() as i32;
+        }
+        offsets.character_strings = position;
+
+        tape.give(&self.header)?;
+        tape.give_bytes(&names)?;
+        tape.give_bytes(&serialize_top(&offsets)?)?;
+        tape.give_bytes(&strings)?;
+        tape.give_bytes(&subroutines)?;
+        tape.give_bytes(&encoding)?;
+        tape.give_bytes(&character_set)?;
+        let (dictionary_encoding, dictionaries) = serialize_dictionaries(&offsets)?;
+        tape.give_bytes(&dictionary_encoding)?;
+        tape.give_bytes(&dictionaries)?;
+        for (private, subroutines) in privates.iter().zip(private_subroutines.iter()) {
+            tape.give_bytes(private)?;
+            tape.give_bytes(subroutines)?;
+        }
+        tape.give_bytes(&character_strings)?;
+        Ok(())
+    }
+}
+
 impl<'l> crate::walue::Read<'l> for Record {
     type Parameter = (u64, &'l Operations, &'l CharacterStrings);
 
@@ -133,5 +301,18 @@ impl<'l> crate::walue::Read<'l> for Record {
                 tape.take_given((position, operations))?,
             ))
         }
+    }
+}
+
+fn serialize(operations: &Operations, subroutines: &Subroutines) -> Result<Vec<u8>> {
+    use crate::walue::Write;
+
+    if operations.contains_key(&Operator::Subrs) || !subroutines.is_empty() {
+        let size = operations
+            .to_bytes(&[(Operator::Subrs, vec![0.into()])])?
+            .len();
+        operations.to_bytes(&[(Operator::Subrs, vec![(size as i32).into()])])
+    } else {
+        crate::value::Write::to_bytes(operations)
     }
 }
