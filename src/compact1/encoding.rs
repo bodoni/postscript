@@ -10,46 +10,24 @@ pub enum Encoding {
     Expert,
     Format0(Encoding0),
     Format1(Encoding1),
-    FormatSupplemental(EncodingSupplemental),
 }
 
-table! {
-    @write
-    /// An encoding in format 0.
-    pub Encoding0 { // Format 0
-        format     (u8) = { 0 }, // format
-        code_count (u8), // nCodes
-
-        codes (Vec<u8>) |this, tape| { // code
-            tape.take_given(this.code_count as usize)
-        },
-    }
+/// An encoding in format 0.
+#[derive(Clone, Debug)]
+pub struct Encoding0 {
+    pub format: u8,                   // format
+    pub code_count: u8,               // nCodes
+    pub codes: Vec<u8>,               // code
+    pub supplements: Vec<Supplement>, // Supplement
 }
 
-table! {
-    @write
-    /// An encoding in format 1.
-    pub Encoding1 { // Format 1
-        format      (u8) = { 1 }, // format
-        range_count (u8), // nRanges
-
-        ranges (Vec<Range1>) |this, tape| { // Range1
-            tape.take_given(this.range_count as usize)
-        },
-    }
-}
-
-table! {
-    @write
-    /// An encoding in the supplemental format.
-    pub EncodingSupplemental { // Supplemental Encoding Data
-        format           (u8),
-        supplement_count (u8), // nSups
-
-        supplements (Vec<Supplement>) |this, tape| { // Supplement
-            tape.take_given(this.supplement_count as usize)
-        },
-    }
+/// An encoding in format 1.
+#[derive(Clone, Debug)]
+pub struct Encoding1 {
+    pub format: u8,                   // format
+    pub range_count: u8,              // nRanges
+    pub ranges: Vec<Range1>,          // Range1
+    pub supplements: Vec<Supplement>, // Supplement
 }
 
 table! {
@@ -64,7 +42,7 @@ table! {
 
 table! {
     @write
-    /// A supplement of an encoding in the supplemental format.
+    /// A supplement of an encoding.
     #[derive(Copy)]
     pub Supplement {
         code  (u8      ), // code
@@ -80,8 +58,18 @@ impl Encoding {
             Encoding::Expert => get_expert(glyph_id),
             Encoding::Format0(encoding) => encoding.get(glyph_id),
             Encoding::Format1(encoding) => encoding.get(glyph_id),
-            Encoding::FormatSupplemental(encoding) => encoding.get(glyph_id),
         }
+    }
+}
+
+impl crate::value::Read for Encoding {
+    fn read<T: crate::tape::Read>(tape: &mut T) -> Result<Self> {
+        // The high-order bit of the format byte indicates the presence of supplements.
+        Ok(match tape.peek::<u8>()? & 0x7f {
+            0 => Encoding::Format0(tape.take()?),
+            1 => Encoding::Format1(tape.take()?),
+            format => raise!("found an unknown format of encodings ({format})"),
+        })
     }
 }
 
@@ -93,19 +81,7 @@ impl crate::value::Write for Encoding {
             Encoding::Standard | Encoding::Expert => Ok(()),
             Encoding::Format0(encoding) => tape.give(encoding),
             Encoding::Format1(encoding) => tape.give(encoding),
-            Encoding::FormatSupplemental(encoding) => tape.give(encoding),
         }
-    }
-}
-
-impl crate::value::Read for Encoding {
-    fn read<T: crate::tape::Read>(tape: &mut T) -> Result<Self> {
-        Ok(match tape.peek::<u8>()? {
-            0 => Encoding::Format0(tape.take()?),
-            1 => Encoding::Format1(tape.take()?),
-            format if format & 0x80 > 0 => Encoding::FormatSupplemental(tape.take()?),
-            format => raise!("found an unknown format of encodings ({format})"),
-        })
     }
 }
 
@@ -116,6 +92,33 @@ impl Encoding0 {
     }
 }
 
+impl crate::value::Read for Encoding0 {
+    fn read<T: crate::tape::Read>(tape: &mut T) -> Result<Self> {
+        let format = tape.take::<u8>()?;
+        if format & 0x7f != 0 {
+            raise!("found a malformed encoding");
+        }
+        let code_count = tape.take::<u8>()?;
+        let codes = tape.take_given(code_count as usize)?;
+        let supplements = read_supplements(tape, format)?;
+        Ok(Self {
+            format,
+            code_count,
+            codes,
+            supplements,
+        })
+    }
+}
+
+impl crate::value::Write for Encoding0 {
+    fn write<T: crate::tape::Write>(&self, tape: &mut T) -> Result<()> {
+        write_format(tape, 0, &self.supplements)?;
+        tape.give(&self.code_count)?;
+        tape.give_bytes(&self.codes)?;
+        write_supplements(tape, &self.supplements)
+    }
+}
+
 impl Encoding1 {
     #[inline]
     fn get(&self, _: GlyphID) -> Option<StringID> {
@@ -123,11 +126,66 @@ impl Encoding1 {
     }
 }
 
-impl EncodingSupplemental {
-    #[inline]
-    fn get(&self, _: GlyphID) -> Option<StringID> {
-        None
+impl crate::value::Read for Encoding1 {
+    fn read<T: crate::tape::Read>(tape: &mut T) -> Result<Self> {
+        let format = tape.take::<u8>()?;
+        if format & 0x7f != 1 {
+            raise!("found a malformed encoding");
+        }
+        let range_count = tape.take::<u8>()?;
+        let ranges = tape.take_given(range_count as usize)?;
+        let supplements = read_supplements(tape, format)?;
+        Ok(Self {
+            format,
+            range_count,
+            ranges,
+            supplements,
+        })
     }
+}
+
+impl crate::value::Write for Encoding1 {
+    fn write<T: crate::tape::Write>(&self, tape: &mut T) -> Result<()> {
+        write_format(tape, 1, &self.supplements)?;
+        tape.give(&self.range_count)?;
+        tape.give(&*self.ranges)?;
+        write_supplements(tape, &self.supplements)
+    }
+}
+
+fn read_supplements<T: crate::tape::Read>(tape: &mut T, format: u8) -> Result<Vec<Supplement>> {
+    if format & 0x80 == 0 {
+        return Ok(vec![]);
+    }
+    let count = tape.take::<u8>()?;
+    tape.take_given(count as usize)
+}
+
+fn write_format<T: crate::tape::Write>(
+    tape: &mut T,
+    format: u8,
+    supplements: &[Supplement],
+) -> Result<()> {
+    if supplements.is_empty() {
+        tape.give(&format)
+    } else {
+        tape.give(&(format | 0x80))
+    }
+}
+
+fn write_supplements<T: crate::tape::Write>(
+    tape: &mut T,
+    supplements: &[Supplement],
+) -> Result<()> {
+    if supplements.is_empty() {
+        return Ok(());
+    }
+    let count = match u8::try_from(supplements.len()) {
+        Ok(count) => count,
+        _ => raise!("found too many supplements in an encoding"),
+    };
+    tape.give(&count)?;
+    tape.give(supplements)
 }
 
 macro_rules! get(
@@ -665,10 +723,50 @@ fn get_expert(glyph_id: GlyphID) -> Option<StringID> {
 mod tests {
     use std::io::Cursor;
 
-    use super::{Encoding, Encoding0, Encoding1, Range1};
+    use super::{Encoding, Encoding0, Encoding1, Range1, Supplement};
     use crate::tape::{Read, Write};
 
     macro_rules! ok(($result:expr) => ($result.unwrap()));
+
+    #[test]
+    fn read_supplements() {
+        let data = [0x80, 2, 65, 66, 1, 67, 0, 5];
+        let mut tape = Cursor::new(data.to_vec());
+        match ok!(tape.take::<Encoding>()) {
+            Encoding::Format0(encoding) => {
+                assert_eq!(encoding.format, 0x80);
+                assert_eq!(encoding.codes, [65, 66]);
+                assert_eq!(encoding.supplements.len(), 1);
+                assert_eq!(encoding.supplements[0].code, 67);
+                assert_eq!(encoding.supplements[0].glyph, 5);
+                let mut tape = Cursor::new(vec![]);
+                ok!(tape.give(&encoding));
+                assert_eq!(tape.into_inner(), data);
+            }
+            _ => unreachable!(),
+        }
+
+        let data = [0x81, 1, 65, 2, 1, 70, 0, 7];
+        let mut tape = Cursor::new(data.to_vec());
+        match ok!(tape.take::<Encoding>()) {
+            Encoding::Format1(encoding) => {
+                assert_eq!(encoding.format, 0x81);
+                assert_eq!(encoding.ranges.len(), 1);
+                assert_eq!(encoding.supplements.len(), 1);
+                assert_eq!(encoding.supplements[0].code, 70);
+                assert_eq!(encoding.supplements[0].glyph, 7);
+                let mut tape = Cursor::new(vec![]);
+                ok!(tape.give(&encoding));
+                assert_eq!(tape.into_inner(), data);
+            }
+            _ => unreachable!(),
+        }
+
+        let mut tape = Cursor::new(vec![2, 0]);
+        assert!(tape.take::<Encoding>().is_err());
+        let mut tape = Cursor::new(vec![0x82, 0]);
+        assert!(tape.take::<Encoding>().is_err());
+    }
 
     #[test]
     fn write() {
@@ -681,6 +779,7 @@ mod tests {
             format: 0,
             code_count: 3,
             codes: vec![65, 66, 67],
+            supplements: vec![],
         });
         let mut tape = Cursor::new(vec![]);
         ok!(tape.give(&encoding));
@@ -698,6 +797,7 @@ mod tests {
                 first_code: 65,
                 left_count: 2,
             }],
+            supplements: vec![],
         });
         let mut tape = Cursor::new(vec![]);
         ok!(tape.give(&encoding));
@@ -707,5 +807,16 @@ mod tests {
             Encoding::Format1(encoding) => assert_eq!(encoding.ranges.len(), 1),
             _ => unreachable!(),
         }
+
+        // The high-order bit is set when there are supplements, regardless of the stored format.
+        let encoding = Encoding::Format0(Encoding0 {
+            format: 0,
+            code_count: 1,
+            codes: vec![65],
+            supplements: vec![Supplement { code: 66, glyph: 3 }],
+        });
+        let mut tape = Cursor::new(vec![]);
+        ok!(tape.give(&encoding));
+        assert_eq!(tape.into_inner(), [0x80, 1, 65, 1, 66, 0, 3]);
     }
 }
