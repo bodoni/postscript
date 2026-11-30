@@ -301,6 +301,56 @@ mod write {
     use crate::support::{Fixture, setup, setup_font_set};
 
     #[test]
+    fn character_sets() {
+        use postscript::compact1::{CharacterSet, Operator};
+
+        for fixture in [
+            Fixture::Hirakatana,
+            Fixture::NotoSansJP,
+            Fixture::SourceSerifPro,
+        ] {
+            let set = setup_font_set(fixture);
+            let glyph_count = set.character_strings[0].count as usize;
+            let mut file = setup(fixture);
+            let position = ok!(file.position());
+            ok!(file.jump(position + offset(&set, Operator::CharSet)));
+            check(&mut file, |tape| {
+                ok!(tape.take_given::<CharacterSet>(glyph_count))
+            });
+        }
+    }
+
+    #[test]
+    fn dictionary_encodings() {
+        use postscript::compact1::Operator;
+        use postscript::compact1::font_set::character_id_keyed::Encoding;
+
+        let set = setup_font_set(Fixture::NotoSansJP);
+        let mut file = setup(Fixture::NotoSansJP);
+        let position = ok!(file.position());
+        ok!(file.jump(position + offset(&set, Operator::FDSelect)));
+        check(&mut file, |tape| {
+            ok!(tape.take_given::<Encoding>(&set.character_strings[0]))
+        });
+    }
+
+    #[test]
+    fn encodings() {
+        use postscript::compact1::{Encoding, Operator};
+
+        // All fixtures use the standard encoding, which is not stored.
+        for fixture in [
+            Fixture::Hirakatana,
+            Fixture::NotoSansJP,
+            Fixture::SourceSerifPro,
+        ] {
+            let set = setup_font_set(fixture);
+            assert_eq!(offset(&set, Operator::Encoding), 0);
+            check(&mut setup(fixture), |_| Encoding::Standard);
+        }
+    }
+
+    #[test]
     fn font_set() {
         use postscript::compact1::Operator;
 
@@ -366,6 +416,17 @@ mod write {
                 offset + bytes(&other.character_strings[0]).len(),
                 data.len()
             );
+        }
+    }
+
+    #[test]
+    fn header() {
+        for fixture in [
+            Fixture::Hirakatana,
+            Fixture::NotoSansJP,
+            Fixture::SourceSerifPro,
+        ] {
+            check(&mut setup(fixture), |tape| ok!(tape.take::<Header>()));
         }
     }
 
@@ -454,46 +515,6 @@ mod write {
         }
     }
 
-    #[test]
-    fn structures() {
-        use postscript::compact1::font_set::Record;
-        use postscript::compact1::font_set::character_id_keyed::Encoding as DictionaryEncoding;
-        use postscript::compact1::{CharacterSet, Encoding, Operator};
-
-        for fixture in [
-            Fixture::Hirakatana,
-            Fixture::NotoSansJP,
-            Fixture::SourceSerifPro,
-        ] {
-            let set = setup_font_set(fixture);
-            let glyph_count = set.character_strings[0].count as usize;
-            let operations = &set.operations[0];
-            let offset = |operator| match ok!(operations.get(operator)) {
-                [postscript::compact1::Number::Integer(offset)] => *offset as u64,
-                _ => unreachable!(),
-            };
-
-            let mut file = setup(fixture);
-            let position = ok!(file.position());
-            check(&mut file, |tape| ok!(tape.take::<Header>()));
-
-            ok!(file.jump(position + offset(Operator::CharSet)));
-            check(&mut file, |tape| {
-                ok!(tape.take_given::<CharacterSet>(glyph_count))
-            });
-
-            assert_eq!(offset(Operator::Encoding), 0);
-            check(&mut file, |_| Encoding::Standard);
-
-            if let Record::CharacterIDKeyed(_) = &set.records[0] {
-                ok!(file.jump(position + offset(Operator::FDSelect)));
-                check(&mut file, |tape| {
-                    ok!(tape.take_given::<DictionaryEncoding>(&set.character_strings[0]))
-                });
-            }
-        }
-    }
-
     fn bytes<T: postscript::value::Write>(value: &T) -> Vec<u8> {
         let mut cursor = Cursor::new(vec![]);
         ok!(cursor.give(value));
@@ -529,6 +550,13 @@ mod write {
             }
         }
         values
+    }
+
+    fn offset(set: &FontSet, operator: postscript::compact1::Operator) -> u64 {
+        match ok!(set.operations[0].get(operator)) {
+            [postscript::compact1::Number::Integer(offset)] => *offset as u64,
+            _ => unreachable!(),
+        }
     }
 
     fn strip(
