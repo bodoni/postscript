@@ -60,6 +60,14 @@ impl FontSet {
         let count: u16 = jump_take!(@unwrap tape, position, header.header_size);
         Ok(count as usize)
     }
+
+    /// Read the operations of the top dictionaries without reading anything else.
+    pub fn operations<T: crate::tape::Read>(tape: &mut T) -> Result<Vec<Operations>> {
+        let position = tape.position()?;
+        let header = tape.take::<Header>()?;
+        let _: Names = jump_take!(@unwrap tape, position, header.header_size);
+        (&tape.take::<Dictionaries>()?).try_into()
+    }
 }
 
 impl crate::value::Read for FontSet {

@@ -67,6 +67,12 @@ mod noto_sans_direct {
             FDArray: [43013],
         );
         assert_eq!(table[0], operations);
+        assert_eq!(
+            ok!(postscript::compact1::FontSet::operations(&mut setup(
+                Fixture::NotoSansJP
+            ))),
+            table,
+        );
     }
 }
 
@@ -345,6 +351,11 @@ mod write {
                 }
                 _ => unreachable!(),
             }
+
+            assert_eq!(
+                ok!(FontSet::operations(&mut Cursor::new(&data))),
+                other.operations
+            );
 
             // The character strings are expected to be last.
             let offset = match ok!(other.operations[0].get(Operator::CharStrings)) {
