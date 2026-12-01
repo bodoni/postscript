@@ -376,7 +376,7 @@ mod write {
             );
             assert_eq!(
                 bytes(&other.character_sets[0]),
-                bytes(&set.character_sets[0])
+                bytes(&set.character_sets[0]),
             );
             match (&other.records[0], &set.records[0]) {
                 (Record::CharacterIDKeyed(other), Record::CharacterIDKeyed(record)) => {
@@ -404,7 +404,7 @@ mod write {
 
             assert_eq!(
                 ok!(FontSet::operations(&mut Cursor::new(&data))),
-                other.operations
+                other.operations,
             );
 
             // The character strings are expected to be last.
@@ -414,7 +414,7 @@ mod write {
             };
             assert_eq!(
                 offset + bytes(&other.character_strings[0]).len(),
-                data.len()
+                data.len(),
             );
         }
     }

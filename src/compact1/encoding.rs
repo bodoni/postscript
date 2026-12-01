@@ -45,8 +45,8 @@ table! {
     /// A supplement of an encoding.
     #[derive(Copy)]
     pub Supplement {
-        code  (u8      ), // code
-        glyph (StringID), // glyph
+        code      (u8      ), // code
+        string_id (StringID), // glyph
     }
 }
 
@@ -738,7 +738,7 @@ mod tests {
                 assert_eq!(encoding.codes, [65, 66]);
                 assert_eq!(encoding.supplements.len(), 1);
                 assert_eq!(encoding.supplements[0].code, 67);
-                assert_eq!(encoding.supplements[0].glyph, 5);
+                assert_eq!(encoding.supplements[0].string_id, 5);
                 let mut tape = Cursor::new(vec![]);
                 ok!(tape.give(&encoding));
                 assert_eq!(tape.into_inner(), data);
@@ -754,7 +754,7 @@ mod tests {
                 assert_eq!(encoding.ranges.len(), 1);
                 assert_eq!(encoding.supplements.len(), 1);
                 assert_eq!(encoding.supplements[0].code, 70);
-                assert_eq!(encoding.supplements[0].glyph, 7);
+                assert_eq!(encoding.supplements[0].string_id, 7);
                 let mut tape = Cursor::new(vec![]);
                 ok!(tape.give(&encoding));
                 assert_eq!(tape.into_inner(), data);
@@ -813,7 +813,10 @@ mod tests {
             format: 0,
             code_count: 1,
             codes: vec![65],
-            supplements: vec![Supplement { code: 66, glyph: 3 }],
+            supplements: vec![Supplement {
+                code: 66,
+                string_id: 3,
+            }],
         });
         let mut tape = Cursor::new(vec![]);
         ok!(tape.give(&encoding));

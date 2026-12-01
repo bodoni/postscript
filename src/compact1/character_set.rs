@@ -17,8 +17,8 @@ pub enum CharacterSet {
 /// A character set in format 0.
 #[derive(Clone, Debug)]
 pub struct CharacterSet0 {
-    pub format: u8,            // format
-    pub glyphs: Vec<StringID>, // glyph
+    pub format: u8,                // format
+    pub string_ids: Vec<StringID>, // glyph
 }
 
 /// A character set in format 1.
@@ -106,7 +106,7 @@ impl CharacterSet0 {
 impl crate::value::Write for CharacterSet0 {
     fn write<T: crate::tape::Write>(&self, tape: &mut T) -> Result<()> {
         tape.give(&0u8)?;
-        tape.give(&*self.glyphs)
+        tape.give(&*self.string_ids)
     }
 }
 
@@ -120,7 +120,7 @@ impl crate::walue::Read<'static> for CharacterSet0 {
         }
         Ok(CharacterSet0 {
             format,
-            glyphs: tape.take_given(glyph_count - 1)?,
+            string_ids: tape.take_given(glyph_count - 1)?,
         })
     }
 }
@@ -716,13 +716,16 @@ mod tests {
 
         let set = CharacterSet0 {
             format: 0,
-            glyphs: vec![1, 2, 300],
+            string_ids: vec![1, 2, 300],
         };
         let mut tape = Cursor::new(vec![]);
         ok!(tape.give(&set));
         assert_eq!(tape.get_ref(), &[0, 0, 1, 0, 2, 1, 44]);
         ok!(tape.jump(0));
-        assert_eq!(ok!(tape.take_given::<CharacterSet0>(4)).glyphs, set.glyphs);
+        assert_eq!(
+            ok!(tape.take_given::<CharacterSet0>(4)).string_ids,
+            set.string_ids,
+        );
 
         let set = CharacterSet1 {
             format: 1,
