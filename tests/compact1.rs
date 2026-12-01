@@ -19,8 +19,8 @@ mod noto_sans_direct {
 
         let mut tape = setup(Fixture::NotoSansJP);
         let table = ok!(tape.take::<Header>());
-        assert_eq!(table.major, 1);
-        assert_eq!(table.minor, 0);
+        assert_eq!(table.major_version, 1);
+        assert_eq!(table.minor_version, 0);
         assert_eq!(table.header_size, 4);
         assert_eq!(table.offset_size, 4);
     }
@@ -169,8 +169,8 @@ mod source_serif {
     fn header() {
         let set = setup_font_set(Fixture::SourceSerifPro);
         let table = &set.header;
-        assert_eq!(table.major, 1);
-        assert_eq!(table.minor, 0);
+        assert_eq!(table.major_version, 1);
+        assert_eq!(table.minor_version, 0);
         assert_eq!(table.header_size, 4);
         assert_eq!(table.offset_size, 2);
     }
