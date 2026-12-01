@@ -1,6 +1,6 @@
 [package]
 name = "postscript"
-version = "0.21.0"
+version = "0.21.1"
 edition = "2024"
 license = "Apache-2.0 OR MIT"
 authors = ["Ivan Ukhov <ivan.ukhov@gmail.com>"]
@@ -14,7 +14,7 @@ keywords = ["font", "postscript", "typeface", "typography"]
 exclude = ["tests/fixtures/*"]
 
 [dependencies]
-typeface = "0.6"
+typeface = "0.6.1"
 
 [dev-dependencies]
 random = "0.14"

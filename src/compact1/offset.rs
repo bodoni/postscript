@@ -1,3 +1,5 @@
+use typeface::u24;
+
 use crate::Result;
 
 /// An offset.
@@ -14,10 +16,7 @@ impl crate::walue::Read<'static> for Offset {
         Ok(Offset(match size {
             1 => tape.take::<u8>()? as u32,
             2 => tape.take::<u16>()? as u32,
-            3 => {
-                let value: [u8; 3] = tape.take()?;
-                u32::from_be_bytes([0, value[0], value[1], value[2]])
-            }
+            3 => tape.take::<u24>()?.into(),
             4 => tape.take::<u32>()?,
             _ => raise!("found a malformed offset"),
         }))
