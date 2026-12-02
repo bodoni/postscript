@@ -12,8 +12,8 @@ mod number;
 mod offset;
 mod operation;
 
-pub use character_set::CharacterSet;
-pub use encoding::Encoding;
+pub use character_set::Record as CharacterSet;
+pub use encoding::Record as Encoding;
 pub use font_set::FontSet;
 pub use header::Header;
 pub use index::Index;

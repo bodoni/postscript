@@ -1,116 +1,98 @@
 //! Character sets.
 
+pub mod range;
+
 use crate::Result;
 use crate::compact1::{GlyphID, StringID};
 
 /// A character set.
 #[derive(Clone, Debug)]
-pub enum CharacterSet {
+pub enum Record {
     ISOAdobe,
     Expert,
     ExpertSubset,
-    Format0(CharacterSet0),
-    Format1(CharacterSet1),
-    Format2(CharacterSet2),
+    Format0(Format0),
+    Format1(Format1),
+    Format2(Format2),
 }
 
 /// A character set in format 0.
 #[derive(Clone, Debug)]
-pub struct CharacterSet0 {
+pub struct Format0 {
     pub format: u8,                // format
     pub string_ids: Vec<StringID>, // glyph
 }
 
 /// A character set in format 1.
 #[derive(Clone, Debug)]
-pub struct CharacterSet1 {
-    pub format: u8,          // format
-    pub ranges: Vec<Range1>, // Range1
+pub struct Format1 {
+    pub format: u8,                  // format
+    pub ranges: Vec<range::Format1>, // Range1
 }
 
 /// A character set in format 2.
 #[derive(Clone, Debug)]
-pub struct CharacterSet2 {
-    pub format: u8,          // format
-    pub ranges: Vec<Range2>, // Range2
+pub struct Format2 {
+    pub format: u8,                  // format
+    pub ranges: Vec<range::Format2>, // Range2
 }
 
-table! {
-    @write
-    /// A range of a character set in format 1.
-    #[derive(Copy)]
-    pub Range1 {
-        first_string_id (StringID), // first
-        left_count      (u8      ), // nLeft
-    }
-}
-
-table! {
-    @write
-    /// A range of a character set in format 2.
-    #[derive(Copy)]
-    pub Range2 {
-        first_string_id (StringID), // first
-        left_count      (u16     ), // nLeft
-    }
-}
-
-impl CharacterSet {
+impl Record {
     /// Return the name of a glyph.
     #[inline]
     pub fn get(&self, glyph_id: GlyphID) -> Option<&'static str> {
         match self {
-            CharacterSet::ISOAdobe => get_iso_adobe(glyph_id),
-            CharacterSet::Expert => get_expert(glyph_id),
-            CharacterSet::ExpertSubset => get_expert_subset(glyph_id),
-            CharacterSet::Format0(char_set) => char_set.get(glyph_id),
-            CharacterSet::Format1(char_set) => char_set.get(glyph_id),
-            CharacterSet::Format2(char_set) => char_set.get(glyph_id),
+            Self::ISOAdobe => get_iso_adobe(glyph_id),
+            Self::Expert => get_expert(glyph_id),
+            Self::ExpertSubset => get_expert_subset(glyph_id),
+            Self::Format0(char_set) => char_set.get(glyph_id),
+            Self::Format1(char_set) => char_set.get(glyph_id),
+            Self::Format2(char_set) => char_set.get(glyph_id),
         }
     }
 }
 
-impl crate::walue::Read<'static> for CharacterSet {
+impl crate::walue::Read<'static> for Record {
     type Parameter = usize;
 
     fn read<T: crate::tape::Read>(tape: &mut T, glyph_count: usize) -> Result<Self> {
         Ok(match tape.peek::<u8>()? {
-            0 => CharacterSet::Format0(tape.take_given(glyph_count)?),
-            1 => CharacterSet::Format1(tape.take_given(glyph_count)?),
-            2 => CharacterSet::Format2(tape.take_given(glyph_count)?),
+            0 => Self::Format0(tape.take_given(glyph_count)?),
+            1 => Self::Format1(tape.take_given(glyph_count)?),
+            2 => Self::Format2(tape.take_given(glyph_count)?),
             format => raise!("found an unknown format of character sets ({format})"),
         })
     }
 }
 
-impl crate::value::Write for CharacterSet {
+impl crate::value::Write for Record {
     fn write<T: crate::tape::Write>(&self, tape: &mut T) -> Result<()> {
         match self {
             // The predefined character sets are not stored; they are referred to from the top
             // dictionary.
-            CharacterSet::ISOAdobe | CharacterSet::Expert | CharacterSet::ExpertSubset => Ok(()),
-            CharacterSet::Format0(char_set) => tape.give(char_set),
-            CharacterSet::Format1(char_set) => tape.give(char_set),
-            CharacterSet::Format2(char_set) => tape.give(char_set),
+            Self::ISOAdobe | Self::Expert | Self::ExpertSubset => Ok(()),
+            Self::Format0(char_set) => tape.give(char_set),
+            Self::Format1(char_set) => tape.give(char_set),
+            Self::Format2(char_set) => tape.give(char_set),
         }
     }
 }
 
-impl CharacterSet0 {
+impl Format0 {
     #[inline]
     fn get(&self, _: GlyphID) -> Option<&'static str> {
         None
     }
 }
 
-impl crate::value::Write for CharacterSet0 {
+impl crate::value::Write for Format0 {
     fn write<T: crate::tape::Write>(&self, tape: &mut T) -> Result<()> {
         tape.give(&0u8)?;
         tape.give(&*self.string_ids)
     }
 }
 
-impl crate::walue::Read<'static> for CharacterSet0 {
+impl crate::walue::Read<'static> for Format0 {
     type Parameter = usize;
 
     fn read<T: crate::tape::Read>(tape: &mut T, glyph_count: usize) -> Result<Self> {
@@ -118,28 +100,28 @@ impl crate::walue::Read<'static> for CharacterSet0 {
         if format != 0 {
             raise!("found a malformed character set");
         }
-        Ok(CharacterSet0 {
+        Ok(Format0 {
             format,
             string_ids: tape.take_given(glyph_count - 1)?,
         })
     }
 }
 
-impl CharacterSet1 {
+impl Format1 {
     #[inline]
     fn get(&self, _: GlyphID) -> Option<&'static str> {
         None
     }
 }
 
-impl crate::value::Write for CharacterSet1 {
+impl crate::value::Write for Format1 {
     fn write<T: crate::tape::Write>(&self, tape: &mut T) -> Result<()> {
         tape.give(&1u8)?;
         tape.give(&*self.ranges)
     }
 }
 
-impl crate::walue::Read<'static> for CharacterSet1 {
+impl crate::walue::Read<'static> for Format1 {
     type Parameter = usize;
 
     fn read<T: crate::tape::Read>(tape: &mut T, glyph_count: usize) -> Result<Self> {
@@ -151,32 +133,32 @@ impl crate::walue::Read<'static> for CharacterSet1 {
         #[allow(clippy::identity_op)]
         let mut found_count = 0 + 1;
         while found_count < glyph_count {
-            let range = tape.take::<Range1>()?;
+            let range = tape.take::<range::Format1>()?;
             found_count += 1 + range.left_count as usize;
             ranges.push(range);
         }
         if found_count != glyph_count {
             raise!("found a malformed character set");
         }
-        Ok(CharacterSet1 { format, ranges })
+        Ok(Format1 { format, ranges })
     }
 }
 
-impl CharacterSet2 {
+impl Format2 {
     #[inline]
     fn get(&self, _: GlyphID) -> Option<&'static str> {
         None
     }
 }
 
-impl crate::value::Write for CharacterSet2 {
+impl crate::value::Write for Format2 {
     fn write<T: crate::tape::Write>(&self, tape: &mut T) -> Result<()> {
         tape.give(&2u8)?;
         tape.give(&*self.ranges)
     }
 }
 
-impl crate::walue::Read<'static> for CharacterSet2 {
+impl crate::walue::Read<'static> for Format2 {
     type Parameter = usize;
 
     fn read<T: crate::tape::Read>(tape: &mut T, glyph_count: usize) -> Result<Self> {
@@ -189,14 +171,14 @@ impl crate::walue::Read<'static> for CharacterSet2 {
         #[allow(clippy::identity_op)]
         let mut found_count = 0 + 1;
         while found_count < glyph_count {
-            let range = tape.take::<Range2>()?;
+            let range = tape.take::<range::Format2>()?;
             found_count += 1 + range.left_count as usize;
             ranges.push(range);
         }
         if found_count != glyph_count {
             reject!();
         }
-        Ok(CharacterSet2 { format, ranges })
+        Ok(Format2 { format, ranges })
     }
 }
 
@@ -701,7 +683,7 @@ fn get_expert_subset(glyph_id: GlyphID) -> Option<&'static str> {
 mod tests {
     use std::io::Cursor;
 
-    use super::{CharacterSet, CharacterSet0, CharacterSet1, CharacterSet2, Range1, Range2};
+    use super::{Format0, Format1, Format2, Record, range};
     use crate::tape::{Read, Write};
 
     macro_rules! ok(($result:expr) => ($result.unwrap()));
@@ -709,12 +691,12 @@ mod tests {
     #[test]
     fn write() {
         let mut tape = Cursor::new(vec![]);
-        ok!(tape.give(&CharacterSet::ISOAdobe));
-        ok!(tape.give(&CharacterSet::Expert));
-        ok!(tape.give(&CharacterSet::ExpertSubset));
+        ok!(tape.give(&Record::ISOAdobe));
+        ok!(tape.give(&Record::Expert));
+        ok!(tape.give(&Record::ExpertSubset));
         assert!(tape.into_inner().is_empty());
 
-        let set = CharacterSet0 {
+        let set = Format0 {
             format: 0,
             string_ids: vec![1, 2, 300],
         };
@@ -723,18 +705,18 @@ mod tests {
         assert_eq!(tape.get_ref(), &[0, 0, 1, 0, 2, 1, 44]);
         ok!(tape.jump(0));
         assert_eq!(
-            ok!(tape.take_given::<CharacterSet0>(4)).string_ids,
+            ok!(tape.take_given::<Format0>(4)).string_ids,
             set.string_ids,
         );
 
-        let set = CharacterSet1 {
+        let set = Format1 {
             format: 1,
             ranges: vec![
-                Range1 {
+                range::Format1 {
                     first_string_id: 1,
                     left_count: 2,
                 },
-                Range1 {
+                range::Format1 {
                     first_string_id: 300,
                     left_count: 0,
                 },
@@ -744,11 +726,11 @@ mod tests {
         ok!(tape.give(&set));
         assert_eq!(tape.get_ref(), &[1, 0, 1, 2, 1, 44, 0]);
         ok!(tape.jump(0));
-        assert_eq!(ok!(tape.take_given::<CharacterSet1>(5)).ranges.len(), 2);
+        assert_eq!(ok!(tape.take_given::<Format1>(5)).ranges.len(), 2);
 
-        let set = CharacterSet2 {
+        let set = Format2 {
             format: 2,
-            ranges: vec![Range2 {
+            ranges: vec![range::Format2 {
                 first_string_id: 1,
                 left_count: 300,
             }],
@@ -757,6 +739,6 @@ mod tests {
         ok!(tape.give(&set));
         assert_eq!(tape.get_ref(), &[2, 0, 1, 1, 44]);
         ok!(tape.jump(0));
-        assert_eq!(ok!(tape.take_given::<CharacterSet2>(302)).ranges.len(), 1);
+        assert_eq!(ok!(tape.take_given::<Format2>(302)).ranges.len(), 1);
     }
 }

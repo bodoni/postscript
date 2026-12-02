@@ -90,7 +90,7 @@ mod noto_sans_indirect {
     #[test]
     fn records() {
         use postscript::compact1::font_set::Record;
-        use postscript::compact1::font_set::character_id_keyed::Encoding;
+        use postscript::compact1::font_set::character_id_keyed::encoding;
         use postscript::compact1::{Number, Operator};
 
         let set = setup_font_set(Fixture::NotoSansJP);
@@ -105,7 +105,7 @@ mod noto_sans_indirect {
         assert_eq!(ok!(strings.get(record.ordering)), "Identity");
         assert_eq!(record.supplement, Number::Integer(0));
         match record.encoding {
-            Encoding::Format3(ref encoding) => {
+            encoding::Record::Format3(ref encoding) => {
                 assert_eq!(encoding.range_count, 107);
                 assert_eq!(encoding.glyph_count, 17810);
             }
@@ -123,10 +123,10 @@ mod noto_sans_indirect {
             ))),
             "NotoSansJP-Regular-Alphabetic",
         );
-        assert_eq!(record.records.len(), 18);
+        assert_eq!(record.dictionaries.len(), 18);
         assert_eq!(
             record
-                .records
+                .dictionaries
                 .iter()
                 .filter(|record| record.operations.get(Operator::Subrs).is_some())
                 .count(),
@@ -134,7 +134,7 @@ mod noto_sans_indirect {
         );
         assert_eq!(
             record
-                .records
+                .dictionaries
                 .iter()
                 .filter(|record| record.subroutines.len() > 0)
                 .count(),
@@ -150,7 +150,7 @@ mod noto_sans_indirect {
             DefaultWidthX: [1000],
             Subrs: [32],
         );
-        assert_eq!(record.records[0].operations, operations);
+        assert_eq!(record.dictionaries[0].operations, operations);
         let operations = operations!(
             BlueValues: [-250, 0, 1350, 0],
             StdHW: [78],
@@ -158,7 +158,7 @@ mod noto_sans_indirect {
             LanguageGroup: [1],
             DefaultWidthX: [500],
         );
-        assert_eq!(record.records[7].operations, operations);
+        assert_eq!(record.dictionaries[7].operations, operations);
     }
 }
 
@@ -323,14 +323,14 @@ mod write {
     #[test]
     fn dictionary_encodings() {
         use postscript::compact1::Operator;
-        use postscript::compact1::font_set::character_id_keyed::Encoding;
+        use postscript::compact1::font_set::character_id_keyed::encoding;
 
         let set = setup_font_set(Fixture::NotoSansJP);
         let mut file = setup(Fixture::NotoSansJP);
         let position = ok!(file.position());
         ok!(file.jump(position + offset(&set, Operator::FDSelect)));
         check(&mut file, |tape| {
-            ok!(tape.take_given::<Encoding>(&set.character_strings[0]))
+            ok!(tape.take_given::<encoding::Record>(&set.character_strings[0]))
         });
     }
 
@@ -389,8 +389,9 @@ mod write {
                     {
                         assert_eq!(strip(other), strip(operations));
                     }
-                    assert_eq!(other.records.len(), record.records.len());
-                    for (other, inner) in other.records.iter().zip(record.records.iter()) {
+                    assert_eq!(other.dictionaries.len(), record.dictionaries.len());
+                    for (other, inner) in other.dictionaries.iter().zip(record.dictionaries.iter())
+                    {
                         assert_eq!(strip(&other.operations), strip(&inner.operations));
                         assert_eq!(bytes(&other.subroutines), bytes(&inner.subroutines));
                     }
@@ -544,7 +545,7 @@ mod write {
             match record {
                 Record::CharacterIDKeyed(record) => {
                     values.extend(record.operations.iter());
-                    values.extend(record.records.iter().map(|record| &record.operations));
+                    values.extend(record.dictionaries.iter().map(|record| &record.operations));
                 }
                 Record::CharacterNameKeyed(record) => values.push(&record.operations),
             }

@@ -165,9 +165,9 @@ impl crate::value::Write for FontSet {
         let mut private_subroutines = vec![];
         match &self.records[0] {
             Record::CharacterIDKeyed(record) => {
-                for inner in record.records.iter() {
-                    privates.push(serialize(&inner.operations, &inner.subroutines)?);
-                    private_subroutines.push(inner.subroutines.to_bytes()?);
+                for dictionary in record.dictionaries.iter() {
+                    privates.push(serialize(&dictionary.operations, &dictionary.subroutines)?);
+                    private_subroutines.push(dictionary.subroutines.to_bytes()?);
                 }
             }
             Record::CharacterNameKeyed(record) => {

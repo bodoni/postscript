@@ -1,20 +1,22 @@
 //! Glyph encodings.
 
+pub mod range;
+
 use crate::Result;
 use crate::compact1::{GlyphID, StringID};
 
 /// A glyph encoding.
 #[derive(Clone, Debug)]
-pub enum Encoding {
+pub enum Record {
     Standard,
     Expert,
-    Format0(Encoding0),
-    Format1(Encoding1),
+    Format0(Format0),
+    Format1(Format1),
 }
 
 /// An encoding in format 0.
 #[derive(Clone, Debug)]
-pub struct Encoding0 {
+pub struct Format0 {
     pub format: u8,                   // format
     pub code_count: u8,               // nCodes
     pub codes: Vec<u8>,               // code
@@ -23,21 +25,11 @@ pub struct Encoding0 {
 
 /// An encoding in format 1.
 #[derive(Clone, Debug)]
-pub struct Encoding1 {
+pub struct Format1 {
     pub format: u8,                   // format
     pub range_count: u8,              // nRanges
-    pub ranges: Vec<Range1>,          // Range1
+    pub ranges: Vec<range::Record>,   // Range1
     pub supplements: Vec<Supplement>, // Supplement
-}
-
-table! {
-    @write
-    /// A range of an encoding in format 1.
-    #[derive(Copy)]
-    pub Range1 {
-        first_code (u8), // first
-        left_count (u8), // nLeft
-    }
 }
 
 table! {
@@ -50,49 +42,49 @@ table! {
     }
 }
 
-impl Encoding {
+impl Record {
     /// Return the string identifier of a glyph.
     pub fn get(&self, glyph_id: GlyphID) -> Option<StringID> {
         match self {
-            Encoding::Standard => get_standard(glyph_id),
-            Encoding::Expert => get_expert(glyph_id),
-            Encoding::Format0(encoding) => encoding.get(glyph_id),
-            Encoding::Format1(encoding) => encoding.get(glyph_id),
+            Self::Standard => get_standard(glyph_id),
+            Self::Expert => get_expert(glyph_id),
+            Self::Format0(encoding) => encoding.get(glyph_id),
+            Self::Format1(encoding) => encoding.get(glyph_id),
         }
     }
 }
 
-impl crate::value::Read for Encoding {
+impl crate::value::Read for Record {
     fn read<T: crate::tape::Read>(tape: &mut T) -> Result<Self> {
         // The high-order bit of the format byte indicates the presence of supplements.
         Ok(match tape.peek::<u8>()? & 0x7f {
-            0 => Encoding::Format0(tape.take()?),
-            1 => Encoding::Format1(tape.take()?),
+            0 => Self::Format0(tape.take()?),
+            1 => Self::Format1(tape.take()?),
             format => raise!("found an unknown format of encodings ({format})"),
         })
     }
 }
 
-impl crate::value::Write for Encoding {
+impl crate::value::Write for Record {
     fn write<T: crate::tape::Write>(&self, tape: &mut T) -> Result<()> {
         match self {
             // The predefined encodings are not stored; they are referred to from the top
             // dictionary.
-            Encoding::Standard | Encoding::Expert => Ok(()),
-            Encoding::Format0(encoding) => tape.give(encoding),
-            Encoding::Format1(encoding) => tape.give(encoding),
+            Self::Standard | Self::Expert => Ok(()),
+            Self::Format0(encoding) => tape.give(encoding),
+            Self::Format1(encoding) => tape.give(encoding),
         }
     }
 }
 
-impl Encoding0 {
+impl Format0 {
     #[inline]
     fn get(&self, _: GlyphID) -> Option<StringID> {
         None
     }
 }
 
-impl crate::value::Read for Encoding0 {
+impl crate::value::Read for Format0 {
     fn read<T: crate::tape::Read>(tape: &mut T) -> Result<Self> {
         let format = tape.take::<u8>()?;
         if format & 0x7f != 0 {
@@ -110,7 +102,7 @@ impl crate::value::Read for Encoding0 {
     }
 }
 
-impl crate::value::Write for Encoding0 {
+impl crate::value::Write for Format0 {
     fn write<T: crate::tape::Write>(&self, tape: &mut T) -> Result<()> {
         write_format(tape, 0, &self.supplements)?;
         tape.give(&self.code_count)?;
@@ -119,14 +111,14 @@ impl crate::value::Write for Encoding0 {
     }
 }
 
-impl Encoding1 {
+impl Format1 {
     #[inline]
     fn get(&self, _: GlyphID) -> Option<StringID> {
         None
     }
 }
 
-impl crate::value::Read for Encoding1 {
+impl crate::value::Read for Format1 {
     fn read<T: crate::tape::Read>(tape: &mut T) -> Result<Self> {
         let format = tape.take::<u8>()?;
         if format & 0x7f != 1 {
@@ -144,7 +136,7 @@ impl crate::value::Read for Encoding1 {
     }
 }
 
-impl crate::value::Write for Encoding1 {
+impl crate::value::Write for Format1 {
     fn write<T: crate::tape::Write>(&self, tape: &mut T) -> Result<()> {
         write_format(tape, 1, &self.supplements)?;
         tape.give(&self.range_count)?;
@@ -723,7 +715,7 @@ fn get_expert(glyph_id: GlyphID) -> Option<StringID> {
 mod tests {
     use std::io::Cursor;
 
-    use super::{Encoding, Encoding0, Encoding1, Range1, Supplement};
+    use super::{Format0, Format1, Record, Supplement, range};
     use crate::tape::{Read, Write};
 
     macro_rules! ok(($result:expr) => ($result.unwrap()));
@@ -732,8 +724,8 @@ mod tests {
     fn read_supplements() {
         let data = [0x80, 2, 65, 66, 1, 67, 0, 5];
         let mut tape = Cursor::new(data.to_vec());
-        match ok!(tape.take::<Encoding>()) {
-            Encoding::Format0(encoding) => {
+        match ok!(tape.take::<Record>()) {
+            Record::Format0(encoding) => {
                 assert_eq!(encoding.format, 0x80);
                 assert_eq!(encoding.codes, [65, 66]);
                 assert_eq!(encoding.supplements.len(), 1);
@@ -748,8 +740,8 @@ mod tests {
 
         let data = [0x81, 1, 65, 2, 1, 70, 0, 7];
         let mut tape = Cursor::new(data.to_vec());
-        match ok!(tape.take::<Encoding>()) {
-            Encoding::Format1(encoding) => {
+        match ok!(tape.take::<Record>()) {
+            Record::Format1(encoding) => {
                 assert_eq!(encoding.format, 0x81);
                 assert_eq!(encoding.ranges.len(), 1);
                 assert_eq!(encoding.supplements.len(), 1);
@@ -763,19 +755,19 @@ mod tests {
         }
 
         let mut tape = Cursor::new(vec![2, 0]);
-        assert!(tape.take::<Encoding>().is_err());
+        assert!(tape.take::<Record>().is_err());
         let mut tape = Cursor::new(vec![0x82, 0]);
-        assert!(tape.take::<Encoding>().is_err());
+        assert!(tape.take::<Record>().is_err());
     }
 
     #[test]
     fn write() {
         let mut tape = Cursor::new(vec![]);
-        ok!(tape.give(&Encoding::Standard));
-        ok!(tape.give(&Encoding::Expert));
+        ok!(tape.give(&Record::Standard));
+        ok!(tape.give(&Record::Expert));
         assert!(tape.into_inner().is_empty());
 
-        let encoding = Encoding::Format0(Encoding0 {
+        let encoding = Record::Format0(Format0 {
             format: 0,
             code_count: 3,
             codes: vec![65, 66, 67],
@@ -785,15 +777,15 @@ mod tests {
         ok!(tape.give(&encoding));
         assert_eq!(tape.get_ref(), &[0, 3, 65, 66, 67]);
         ok!(tape.jump(0));
-        match ok!(tape.take::<Encoding>()) {
-            Encoding::Format0(encoding) => assert_eq!(encoding.codes, [65, 66, 67]),
+        match ok!(tape.take::<Record>()) {
+            Record::Format0(encoding) => assert_eq!(encoding.codes, [65, 66, 67]),
             _ => unreachable!(),
         }
 
-        let encoding = Encoding::Format1(Encoding1 {
+        let encoding = Record::Format1(Format1 {
             format: 1,
             range_count: 1,
-            ranges: vec![Range1 {
+            ranges: vec![range::Record {
                 first_code: 65,
                 left_count: 2,
             }],
@@ -803,13 +795,13 @@ mod tests {
         ok!(tape.give(&encoding));
         assert_eq!(tape.get_ref(), &[1, 1, 65, 2]);
         ok!(tape.jump(0));
-        match ok!(tape.take::<Encoding>()) {
-            Encoding::Format1(encoding) => assert_eq!(encoding.ranges.len(), 1),
+        match ok!(tape.take::<Record>()) {
+            Record::Format1(encoding) => assert_eq!(encoding.ranges.len(), 1),
             _ => unreachable!(),
         }
 
         // The high-order bit is set when there are supplements, regardless of the stored format.
-        let encoding = Encoding::Format0(Encoding0 {
+        let encoding = Record::Format0(Format0 {
             format: 0,
             code_count: 1,
             codes: vec![65],
