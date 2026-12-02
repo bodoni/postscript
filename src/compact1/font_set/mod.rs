@@ -33,7 +33,7 @@ use crate::compact1::{CharacterSet, Encoding, Header, Operand, Operations, Opera
 
 /// A font set.
 #[derive(Clone, Debug)]
-pub struct FontSet {
+pub struct Table {
     pub header: Header,
     pub names: Names,
     pub operations: Vec<Operations>,
@@ -52,7 +52,7 @@ pub enum Record {
     CharacterNameKeyed(character_name_keyed::Record),
 }
 
-impl FontSet {
+impl Table {
     /// Count the number of records.
     pub fn count<T: crate::tape::Read>(tape: &mut T) -> Result<usize> {
         let position = tape.position()?;
@@ -70,7 +70,7 @@ impl FontSet {
     }
 }
 
-impl crate::value::Read for FontSet {
+impl crate::value::Read for Table {
     fn read<T: crate::tape::Read>(tape: &mut T) -> Result<Self> {
         let position = tape.position()?;
         let header = tape.take::<Header>()?;
@@ -123,7 +123,7 @@ impl crate::value::Read for FontSet {
     }
 }
 
-impl crate::value::Write for FontSet {
+impl crate::value::Write for Table {
     /// Write the font set.
     ///
     /// The structures are written in the order given in the standard, except for the character
