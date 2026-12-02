@@ -1,4 +1,4 @@
-//! The glyph encodings.
+//! Glyph encodings.
 
 use crate::Result;
 use crate::compact1::{GlyphID, StringID};

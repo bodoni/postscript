@@ -1,4 +1,4 @@
-//! The font sets.
+//! Font sets.
 
 macro_rules! get(
     (@single $operations:expr, $operator:ident) => (

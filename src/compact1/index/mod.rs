@@ -1,4 +1,4 @@
-//! The indices.
+//! Indices.
 
 use crate::Result;
 use crate::compact1::{Offset, OffsetSize};

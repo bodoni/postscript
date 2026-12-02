@@ -1,4 +1,4 @@
-//! The character-ID-keyed fonts.
+//! Character-ID-keyed fonts.
 
 use std::io::Cursor;
 

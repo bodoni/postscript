@@ -1,4 +1,4 @@
-//! The operations.
+//! Operations.
 
 use crate::Result;
 

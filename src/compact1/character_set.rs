@@ -1,4 +1,4 @@
-//! The character sets.
+//! Character sets.
 
 use crate::Result;
 use crate::compact1::{GlyphID, StringID};
