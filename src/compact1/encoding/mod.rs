@@ -5,6 +5,15 @@ pub mod range;
 use crate::Result;
 use crate::compact1::{GlyphID, StringID};
 
+macro_rules! get(
+    ($one:ident { $($glyph_id:pat => $string_id:expr => $name:expr,)+ }) => (
+        Some(match $one {
+            $($glyph_id => $string_id,)+
+            _ => return None,
+        })
+    );
+);
+
 /// A glyph encoding.
 #[derive(Clone, Debug)]
 pub enum Record {
@@ -14,7 +23,7 @@ pub enum Record {
     Format1(Format1),
 }
 
-/// An encoding in format 0.
+/// A glyph encoding in format 0.
 #[derive(Clone, Debug)]
 pub struct Format0 {
     pub format: u8,                   // format
@@ -23,7 +32,7 @@ pub struct Format0 {
     pub supplements: Vec<Supplement>, // Supplement
 }
 
-/// An encoding in format 1.
+/// A glyph encoding in format 1.
 #[derive(Clone, Debug)]
 pub struct Format1 {
     pub format: u8,                   // format
@@ -34,7 +43,7 @@ pub struct Format1 {
 
 table! {
     @write
-    /// A supplement of an encoding.
+    /// A supplement of a glyph encoding.
     #[derive(Copy)]
     pub Supplement {
         code      (u8      ), // code
@@ -60,7 +69,7 @@ impl crate::value::Read for Record {
         Ok(match tape.peek::<u8>()? & 0x7f {
             0 => Self::Format0(tape.take()?),
             1 => Self::Format1(tape.take()?),
-            format => raise!("found an unknown format of encodings ({format})"),
+            format => raise!("found an unknown format of the glyph encoding ({format})"),
         })
     }
 }
@@ -88,7 +97,7 @@ impl crate::value::Read for Format0 {
     fn read<T: crate::tape::Read>(tape: &mut T) -> Result<Self> {
         let format = tape.take::<u8>()?;
         if format & 0x7f != 0 {
-            raise!("found a malformed encoding");
+            raise!("found a malformed glyph encoding");
         }
         let code_count = tape.take::<u8>()?;
         let codes = tape.take_given(code_count as usize)?;
@@ -122,7 +131,7 @@ impl crate::value::Read for Format1 {
     fn read<T: crate::tape::Read>(tape: &mut T) -> Result<Self> {
         let format = tape.take::<u8>()?;
         if format & 0x7f != 1 {
-            raise!("found a malformed encoding");
+            raise!("found a malformed glyph encoding");
         }
         let range_count = tape.take::<u8>()?;
         let ranges = tape.take_given(range_count as usize)?;
@@ -174,20 +183,11 @@ fn write_supplements<T: crate::tape::Write>(
     }
     let count = match u8::try_from(supplements.len()) {
         Ok(count) => count,
-        _ => raise!("found too many supplements in an encoding"),
+        _ => raise!("found too many supplements in a glyph encoding"),
     };
     tape.give(&count)?;
     tape.give(supplements)
 }
-
-macro_rules! get(
-    ($one:ident { $($glyph_id:pat => $string_id:expr => $name:expr,)+ }) => (
-        Some(match $one {
-            $($glyph_id => $string_id,)+
-            _ => return None,
-        })
-    );
-);
 
 fn get_standard(glyph_id: GlyphID) -> Option<StringID> {
     get!(glyph_id {

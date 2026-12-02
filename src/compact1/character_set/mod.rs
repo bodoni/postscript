@@ -60,7 +60,7 @@ impl crate::walue::Read<'static> for Record {
             0 => Self::Format0(tape.take_given(glyph_count)?),
             1 => Self::Format1(tape.take_given(glyph_count)?),
             2 => Self::Format2(tape.take_given(glyph_count)?),
-            format => raise!("found an unknown format of character sets ({format})"),
+            format => raise!("found an unknown format of the character set ({format})"),
         })
     }
 }

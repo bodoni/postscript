@@ -1,11 +1,9 @@
-//! Operations.
-
 use std::collections::HashMap;
 
 use crate::Result;
 use crate::compact1::number::Number;
 
-/// An operand.
+/// An operand of a dictionary operator.
 pub type Operand = Number;
 
 /// A collection of operations.

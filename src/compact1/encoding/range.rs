@@ -2,7 +2,7 @@
 
 table! {
     @write
-    /// A range of an encoding in format 1.
+    /// A range of a glyph encoding in format 1.
     #[derive(Copy)]
     pub Record {
         first_code (u8), // first

@@ -4,7 +4,7 @@ use crate::Result;
 use crate::tape::Read;
 use crate::type2::{Operand, Operation, Operator, number};
 
-/// A program.
+/// A charstring program.
 pub struct Program<'l> {
     routine: Routine<'l>,
     global: &'l [Vec<u8>],
@@ -47,15 +47,15 @@ impl<'l> Program<'l> {
         macro_rules! pop(
             () => (match self.stack.pop() {
                 Some(value) => value,
-                _ => raise!("expected an operand"),
+                _ => raise!("found no operand"),
             });
             (bool) => (match self.stack.pop() {
                 Some(value) => value != 0.0,
-                _ => raise!("expected an operand"),
+                _ => raise!("found no operand"),
             });
             (i32) => (match self.stack.pop() {
                 Some(value) if value as i32 as Operand == value => value as i32,
-                _ => raise!("expected an operand of a different type"),
+                _ => raise!("found an operand of an unexpected type"),
             });
         );
         macro_rules! push(
@@ -71,7 +71,7 @@ impl<'l> Program<'l> {
         macro_rules! read(($index:expr) => ({
             let length = self.stack.len();
             if $index >= length {
-                raise!("expected more operands");
+                raise!("found too few operands");
             }
             self.stack[length - 1 - $index]
         }));
@@ -213,7 +213,7 @@ impl<'l> Program<'l> {
                 if span < 0 {
                     raise!("found an invalid operand");
                 } else if span as usize > length {
-                    raise!("expected more operands");
+                    raise!("found too few operands");
                 } else if span > 0 {
                     let position = length - span as usize;
                     match shift.cmp(&0) {

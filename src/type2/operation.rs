@@ -1,14 +1,12 @@
-//! Operations.
-
 use crate::Result;
 
-/// An operand.
+/// An operand of a charstring operator.
 pub type Operand = f32;
 
-/// An operation.
+/// A charstring operation.
 pub type Operation = (Operator, Vec<Operand>);
 
-/// A collection of operations.
+/// A collection of charstring operations.
 pub type Operations = Vec<Operation>;
 
 macro_rules! operator {

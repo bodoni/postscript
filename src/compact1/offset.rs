@@ -2,11 +2,11 @@ use typeface::u24;
 
 use crate::Result;
 
-/// An offset.
+/// An offset of variable size.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct Offset(pub u32);
 
-/// An offset size.
+/// The size of an offset in bytes.
 pub type OffsetSize = u8;
 
 impl crate::walue::Read<'static> for Offset {

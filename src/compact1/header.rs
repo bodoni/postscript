@@ -2,7 +2,7 @@ use crate::compact1::OffsetSize;
 
 table! {
     @write
-    /// A header.
+    /// A font-set header.
     #[derive(Copy)]
     pub Header {
         major_version (u8        ), // major

@@ -2,7 +2,7 @@ use crate::Result;
 
 macro_rules! reject(() => (raise!("found a malformed number")));
 
-/// A number.
+/// An integer or real number.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Number {
     /// An integer number.
