@@ -21,7 +21,7 @@ macro_rules! operator {
     );
     (@implement pub $name:ident { $($code:pat => $variant:ident,)* }) => (impl $name {
         #[doc(hidden)]
-        pub fn from(code: u16) -> Result<Self> {
+        pub fn from_code(code: u16) -> Result<Self> {
             use self::$name::*;
             Ok(match code {
                 $($code => $variant,)+

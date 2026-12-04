@@ -85,9 +85,9 @@ impl<'l> Program<'l> {
             }
         }
         let operator = if code == 0x0c {
-            Operator::from(self.routine.take::<u16>()?)?
+            Operator::from_code(self.routine.take::<u16>()?)?
         } else {
-            Operator::from(self.routine.take::<u8>()? as u16)?
+            Operator::from_code(self.routine.take::<u8>()? as u16)?
         };
 
         macro_rules! clear(

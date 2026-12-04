@@ -51,7 +51,7 @@ mod operation {
         let codes = generate_codes(&mut source, 1000);
         bencher.iter(|| {
             for &code in &codes {
-                black_box(ok!(Operator::from(code)));
+                black_box(ok!(Operator::from_code(code)));
             }
         });
     }
@@ -85,7 +85,7 @@ mod operation {
     fn generate_operators<T: Source>(source: &mut T, count: usize) -> Vec<Operator> {
         generate_codes(source, count)
             .iter()
-            .map(|&code| ok!(Operator::from(code)))
+            .map(|&code| ok!(Operator::from_code(code)))
             .collect()
     }
 }

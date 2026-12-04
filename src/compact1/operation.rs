@@ -202,7 +202,7 @@ impl crate::value::Read for Operation {
                     } else {
                         tape.take::<u8>()? as u16
                     };
-                    return Ok(Self(Operator::from(code)?, operands));
+                    return Ok(Self(Operator::from_code(code)?, operands));
                 }
             }
         }
@@ -229,7 +229,7 @@ macro_rules! operator {
     );
     (@implement pub $name:ident { $($code:literal => $variant:ident $default:tt,)* }) => (impl $name {
         #[doc(hidden)]
-        pub fn from(code: u16) -> Result<Self> {
+        pub fn from_code(code: u16) -> Result<Self> {
             use self::$name::*;
 
             Ok(match code {
