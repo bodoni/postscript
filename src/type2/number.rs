@@ -1,4 +1,4 @@
-use typeface::q32;
+use bytewise::q32;
 
 use crate::Result;
 

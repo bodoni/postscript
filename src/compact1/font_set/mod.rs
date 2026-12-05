@@ -57,7 +57,7 @@ impl Table {
     pub fn count<T: crate::tape::Read>(tape: &mut T) -> Result<usize> {
         let position = tape.position()?;
         let header = tape.take::<Header>()?;
-        let count: u16 = jump_take!(@unwrap tape, position, header.header_size);
+        let count: u16 = tape.jump_take(position, header.header_size)?;
         Ok(count as usize)
     }
 
@@ -65,7 +65,7 @@ impl Table {
     pub fn operations<T: crate::tape::Read>(tape: &mut T) -> Result<Vec<Operations>> {
         let position = tape.position()?;
         let header = tape.take::<Header>()?;
-        let _: Names = jump_take!(@unwrap tape, position, header.header_size);
+        let _: Names = tape.jump_take(position, header.header_size)?;
         (&tape.take::<Dictionaries>()?).try_into()
     }
 }
@@ -74,7 +74,7 @@ impl crate::value::Read for Table {
     fn read<T: crate::tape::Read>(tape: &mut T) -> Result<Self> {
         let position = tape.position()?;
         let header = tape.take::<Header>()?;
-        let names: Names = jump_take!(@unwrap tape, position, header.header_size);
+        let names: Names = tape.jump_take(position, header.header_size)?;
         let operations: Vec<_> = (&tape.take::<Dictionaries>()?).try_into()?;
         let strings = tape.take::<Strings>()?;
         let subroutines = tape.take::<Subroutines>()?;
@@ -83,29 +83,23 @@ impl crate::value::Read for Table {
         let mut character_strings: Vec<CharacterStrings> = vec![];
         let mut records = vec![];
         for (i, operations) in operations.iter().enumerate() {
-            character_strings.push(jump_take_given!(
-                @unwrap
-                tape,
+            character_strings.push(tape.jump_take_given(
                 position,
                 get!(@single operations, CharStrings),
-                get!(@single operations, CharStringType)
-            ));
+                get!(@single operations, CharStringType),
+            )?);
             character_sets.push(match get!(@single operations, CharSet) {
                 0 => CharacterSet::ISOAdobe,
                 1 => CharacterSet::Expert,
                 2 => CharacterSet::ExpertSubset,
-                offset => jump_take_given!(
-                    @unwrap
-                    tape,
-                    position,
-                    offset,
-                    character_strings[i].count as usize
-                ),
+                offset => {
+                    tape.jump_take_given(position, offset, character_strings[i].count as usize)?
+                }
             });
             encodings.push(match get!(@single operations, Encoding) {
                 0 => Encoding::Standard,
                 1 => Encoding::Expert,
-                offset => jump_take!(@unwrap tape, position, offset),
+                offset => tape.jump_take(position, offset)?,
             });
             records.push(tape.take_given((position, operations, &character_strings[i]))?);
         }

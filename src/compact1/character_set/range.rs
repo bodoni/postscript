@@ -3,7 +3,6 @@
 use crate::compact1::StringID;
 
 table! {
-    @write
     /// A range of a character set in format 1.
     #[derive(Copy)]
     pub Format1 {
@@ -13,7 +12,6 @@ table! {
 }
 
 table! {
-    @write
     /// A range of a character set in format 2.
     #[derive(Copy)]
     pub Format2 {

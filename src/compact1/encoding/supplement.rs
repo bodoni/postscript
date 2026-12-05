@@ -4,7 +4,6 @@ use crate::Result;
 use crate::compact1::StringID;
 
 table! {
-    @write
     /// A supplement of a glyph encoding.
     #[derive(Copy)]
     pub Record {

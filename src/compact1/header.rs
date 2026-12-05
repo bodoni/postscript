@@ -1,7 +1,6 @@
 use crate::compact1::OffsetSize;
 
 table! {
-    @write
     /// A font-set header.
     #[derive(Copy)]
     pub Header {

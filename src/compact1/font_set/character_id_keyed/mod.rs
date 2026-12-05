@@ -31,9 +31,9 @@ impl<'l> crate::walue::Read<'l> for Record {
             _ => raise!("found a malformed character-ID-keyed record"),
         };
         let offset = get!(@single top_operations, FDSelect);
-        let encoding = jump_take_given!(@unwrap tape, position, offset, character_strings);
+        let encoding = tape.jump_take_given(position, offset, character_strings)?;
         let offset = get!(@single top_operations, FDArray);
-        let operations: Dictionaries = jump_take!(@unwrap tape, position, offset);
+        let operations: Dictionaries = tape.jump_take(position, offset)?;
         let operations: Vec<_> = (&operations).try_into()?;
         let mut dictionaries = vec![];
         for top_operations in operations.iter() {

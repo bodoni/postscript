@@ -23,10 +23,10 @@ impl<'l> crate::walue::Read<'l> for Record {
         use crate::tape::Read;
 
         let (size, offset) = get!(@double top_operations, Private);
-        let chunk: Vec<u8> = jump_take_given!(@unwrap tape, position, offset, size as usize);
+        let chunk: Vec<u8> = tape.jump_take_given(position, offset, size as usize)?;
         let operations = Cursor::new(chunk).take::<Operations>()?;
         let subroutines = match get!(@try @single operations, Subrs) {
-            Some(another_offset) => jump_take!(@unwrap tape, position, offset + another_offset),
+            Some(another_offset) => tape.jump_take(position, offset + another_offset)?,
             _ => Default::default(),
         };
         Ok(Self {

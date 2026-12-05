@@ -1,4 +1,4 @@
-use typeface::u24;
+use bytewise::u24;
 
 use crate::Result;
 
