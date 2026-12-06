@@ -30,7 +30,7 @@ impl crate::value::Read for Index {
         let offset_size = tape.take::<OffsetSize>()?;
         let mut offsets = Vec::with_capacity(count as usize + 1);
         for _ in 0..(count as usize + 1) {
-            let offset = tape.take_given::<Offset>(offset_size)?;
+            let offset = tape.take_given::<Offset, _>(offset_size)?;
             offsets.push(offset);
         }
         if offsets[0] != Offset(1) {

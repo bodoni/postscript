@@ -177,7 +177,7 @@ impl<'l> Program<'l> {
             }
             HintMask | CntrMask => {
                 self.stems += self.stack.len() >> 1;
-                let _ = self.routine.take_given::<Vec<u8>>((self.stems + 7) >> 3)?;
+                let _: Vec<u8> = self.routine.take_given((self.stems + 7) >> 3)?;
                 clear!([equal(0)]);
             }
 

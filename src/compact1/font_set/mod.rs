@@ -202,7 +202,7 @@ impl crate::value::Write for Table {
             overrides
         };
         let serialize_top = |offsets: &Offsets| -> Result<Vec<u8>> {
-            let top = walue::Write::to_bytes(&self.operations[0], &top_overrides(offsets))?;
+            let top = walue::Write::to_bytes(&self.operations[0], &*top_overrides(offsets))?;
             Index {
                 count: 1,
                 offset_size: 0,
@@ -223,7 +223,7 @@ impl crate::value::Write for Table {
                                 offsets.privates[i].into(),
                             ],
                         )];
-                        data.push(walue::Write::to_bytes(operations, &overrides)?);
+                        data.push(walue::Write::to_bytes(operations, &overrides[..])?);
                     }
                     let dictionaries = Index {
                         count: data.len() as u16,
@@ -285,12 +285,10 @@ impl crate::value::Write for Table {
     }
 }
 
-impl<'l> crate::walue::Read<'l> for Record {
-    type Parameter = (u64, &'l Operations, &'l CharacterStrings);
-
+impl crate::walue::Read<(u64, &Operations, &CharacterStrings)> for Record {
     fn read<T: crate::tape::Read>(
         tape: &mut T,
-        (position, operations, character_strings): Self::Parameter,
+        (position, operations, character_strings): (u64, &Operations, &CharacterStrings),
     ) -> Result<Self> {
         if operations.contains_key(&Operator::ROS) {
             Ok(Record::CharacterIDKeyed(tape.take_given((
@@ -311,9 +309,9 @@ fn serialize(operations: &Operations, subroutines: &Subroutines) -> Result<Vec<u
 
     if operations.contains_key(&Operator::Subrs) || !subroutines.is_empty() {
         let size = operations
-            .to_bytes(&[(Operator::Subrs, vec![0.into()])])?
+            .to_bytes(&[(Operator::Subrs, vec![0.into()])][..])?
             .len();
-        operations.to_bytes(&[(Operator::Subrs, vec![(size as i32).into()])])
+        operations.to_bytes(&[(Operator::Subrs, vec![(size as i32).into()])][..])
     } else {
         crate::value::Write::to_bytes(operations)
     }

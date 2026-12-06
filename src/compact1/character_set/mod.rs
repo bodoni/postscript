@@ -52,9 +52,7 @@ impl Record {
     }
 }
 
-impl crate::walue::Read<'static> for Record {
-    type Parameter = usize;
-
+impl crate::walue::Read<usize> for Record {
     fn read<T: crate::tape::Read>(tape: &mut T, glyph_count: usize) -> Result<Self> {
         Ok(match tape.peek::<u8>()? {
             0 => Self::Format0(tape.take_given(glyph_count)?),
@@ -92,9 +90,7 @@ impl crate::value::Write for Format0 {
     }
 }
 
-impl crate::walue::Read<'static> for Format0 {
-    type Parameter = usize;
-
+impl crate::walue::Read<usize> for Format0 {
     fn read<T: crate::tape::Read>(tape: &mut T, glyph_count: usize) -> Result<Self> {
         let format = tape.take::<u8>()?;
         if format != 0 {
@@ -121,9 +117,7 @@ impl crate::value::Write for Format1 {
     }
 }
 
-impl crate::walue::Read<'static> for Format1 {
-    type Parameter = usize;
-
+impl crate::walue::Read<usize> for Format1 {
     fn read<T: crate::tape::Read>(tape: &mut T, glyph_count: usize) -> Result<Self> {
         let format = tape.take::<u8>()?;
         if format != 1 {
@@ -158,9 +152,7 @@ impl crate::value::Write for Format2 {
     }
 }
 
-impl crate::walue::Read<'static> for Format2 {
-    type Parameter = usize;
-
+impl crate::walue::Read<usize> for Format2 {
     fn read<T: crate::tape::Read>(tape: &mut T, glyph_count: usize) -> Result<Self> {
         macro_rules! reject(() => (raise!("found a malformed character set")));
         let format = tape.take::<u8>()?;
@@ -705,7 +697,7 @@ mod tests {
         assert_eq!(tape.get_ref(), &[0, 0, 1, 0, 2, 1, 44]);
         ok!(tape.jump(0));
         assert_eq!(
-            ok!(tape.take_given::<Format0>(4)).string_ids,
+            ok!(tape.take_given::<Format0, _>(4)).string_ids,
             set.string_ids,
         );
 
@@ -726,7 +718,7 @@ mod tests {
         ok!(tape.give(&set));
         assert_eq!(tape.get_ref(), &[1, 0, 1, 2, 1, 44, 0]);
         ok!(tape.jump(0));
-        assert_eq!(ok!(tape.take_given::<Format1>(5)).ranges.len(), 2);
+        assert_eq!(ok!(tape.take_given::<Format1, _>(5)).ranges.len(), 2);
 
         let set = Format2 {
             format: 2,
@@ -739,6 +731,6 @@ mod tests {
         ok!(tape.give(&set));
         assert_eq!(tape.get_ref(), &[2, 0, 1, 1, 44]);
         ok!(tape.jump(0));
-        assert_eq!(ok!(tape.take_given::<Format2>(302)).ranges.len(), 1);
+        assert_eq!(ok!(tape.take_given::<Format2, _>(302)).ranges.len(), 1);
     }
 }

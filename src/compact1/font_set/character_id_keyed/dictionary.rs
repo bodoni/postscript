@@ -13,12 +13,10 @@ pub struct Record {
     pub subroutines: Subroutines,
 }
 
-impl<'l> crate::walue::Read<'l> for Record {
-    type Parameter = (u64, &'l Operations);
-
+impl crate::walue::Read<(u64, &Operations)> for Record {
     fn read<T: crate::tape::Read>(
         tape: &mut T,
-        (position, top_operations): Self::Parameter,
+        (position, top_operations): (u64, &Operations),
     ) -> Result<Self> {
         use crate::tape::Read;
 

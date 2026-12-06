@@ -47,12 +47,10 @@ impl crate::value::Write for Format0 {
     }
 }
 
-impl<'l> crate::walue::Read<'l> for Record {
-    type Parameter = &'l CharacterStrings;
-
+impl crate::walue::Read<&CharacterStrings> for Record {
     fn read<T: crate::tape::Read>(
         tape: &mut T,
-        character_strings: Self::Parameter,
+        character_strings: &CharacterStrings,
     ) -> Result<Self> {
         Ok(match tape.peek::<u8>()? {
             0 => Self::Format0(tape.take_given(character_strings)?),
@@ -64,12 +62,10 @@ impl<'l> crate::walue::Read<'l> for Record {
     }
 }
 
-impl<'l> crate::walue::Read<'l> for Format0 {
-    type Parameter = &'l CharacterStrings;
-
+impl crate::walue::Read<&CharacterStrings> for Format0 {
     fn read<T: crate::tape::Read>(
         tape: &mut T,
-        character_strings: Self::Parameter,
+        character_strings: &CharacterStrings,
     ) -> Result<Self> {
         let format = tape.take()?;
         debug_assert_eq!(format, 0);

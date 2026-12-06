@@ -315,7 +315,7 @@ mod write {
             let position = ok!(file.position());
             ok!(file.jump(position + offset(&set, Operator::CharSet)));
             check(&mut file, |tape| {
-                ok!(tape.take_given::<CharacterSet>(glyph_count))
+                ok!(tape.take_given::<CharacterSet, _>(glyph_count))
             });
         }
     }
@@ -330,7 +330,7 @@ mod write {
         let position = ok!(file.position());
         ok!(file.jump(position + offset(&set, Operator::FDSelect)));
         check(&mut file, |tape| {
-            ok!(tape.take_given::<encoding::Record>(&set.character_strings[0]))
+            ok!(tape.take_given::<encoding::Record, _>(&set.character_strings[0]))
         });
     }
 
@@ -456,7 +456,7 @@ mod write {
             };
             ok!(file.jump(position + offset));
             check(&mut file, |tape| {
-                ok!(tape.take_given::<CharacterStrings>(2)).0
+                ok!(tape.take_given::<CharacterStrings, _>(2)).0
             });
         }
     }

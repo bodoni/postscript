@@ -19,12 +19,10 @@ pub struct Record {
     pub dictionaries: Vec<dictionary::Record>,
 }
 
-impl<'l> crate::walue::Read<'l> for Record {
-    type Parameter = (u64, &'l Operations, &'l CharacterStrings);
-
+impl crate::walue::Read<(u64, &Operations, &CharacterStrings)> for Record {
     fn read<T: crate::tape::Read>(
         tape: &mut T,
-        (position, top_operations, character_strings): Self::Parameter,
+        (position, top_operations, character_strings): (u64, &Operations, &CharacterStrings),
     ) -> Result<Self> {
         let operands = match top_operations.get(Operator::ROS) {
             Some(operands) if operands.len() == 3 => operands,

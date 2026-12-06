@@ -9,9 +9,7 @@ pub struct Offset(pub u32);
 /// The size of an offset in bytes.
 pub type OffsetSize = u8;
 
-impl crate::walue::Read<'static> for Offset {
-    type Parameter = OffsetSize;
-
+impl crate::walue::Read<OffsetSize> for Offset {
     fn read<T: crate::tape::Read>(tape: &mut T, size: OffsetSize) -> Result<Self> {
         Ok(Offset(match size {
             1 => tape.take::<u8>()? as u32,
@@ -23,9 +21,7 @@ impl crate::walue::Read<'static> for Offset {
     }
 }
 
-impl crate::walue::Write<'static> for Offset {
-    type Parameter = OffsetSize;
-
+impl crate::walue::Write<OffsetSize> for Offset {
     fn write<T: crate::tape::Write>(&self, tape: &mut T, size: OffsetSize) -> Result<()> {
         let bytes = self.0.to_be_bytes();
         match size {

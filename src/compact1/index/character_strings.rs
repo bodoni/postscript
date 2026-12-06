@@ -6,9 +6,7 @@ index! {
     pub CharacterStrings
 }
 
-impl crate::walue::Read<'static> for CharacterStrings {
-    type Parameter = i32;
-
+impl crate::walue::Read<i32> for CharacterStrings {
     fn read<T: crate::tape::Read>(tape: &mut T, format: i32) -> Result<Self> {
         Ok(match format {
             2 => CharacterStrings(tape.take()?),

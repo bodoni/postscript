@@ -134,13 +134,15 @@ impl crate::value::Write for Operations {
     }
 }
 
-impl<'l> crate::walue::Write<'l> for Operations {
-    /// Operations to override, whose integer operands are written using the fixed five-byte
-    /// encoding, so that the size of the result does not depend on the values. Those operations
-    /// that are not present are appended.
-    type Parameter = &'l [(Operator, Vec<Operand>)];
-
-    fn write<T: crate::tape::Write>(&self, tape: &mut T, overrides: Self::Parameter) -> Result<()> {
+impl crate::walue::Write<&[(Operator, Vec<Operand>)]> for Operations {
+    /// Write the operations given operations to override, whose integer operands are written using
+    /// the fixed five-byte encoding, so that the size of the result does not depend on the values.
+    /// Those operations that are not present are appended.
+    fn write<T: crate::tape::Write>(
+        &self,
+        tape: &mut T,
+        overrides: &[(Operator, Vec<Operand>)],
+    ) -> Result<()> {
         let mut pending = overrides.iter().map(|_| true).collect::<Vec<_>>();
         for (operator, operands) in self.iter() {
             match overrides.iter().position(|(other, _)| *other == operator) {
