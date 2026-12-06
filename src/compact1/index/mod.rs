@@ -7,7 +7,7 @@ table! {
     @define
     /// An index of variable-sized objects.
     pub struct Index {
-        count: u16,              // count
+        object_count: u16,       // count
         offset_size: OffsetSize, // offSize
         offsets: Vec<Offset>,    // offset
         data: Vec<Vec<u8>>,      // data
@@ -21,7 +21,7 @@ impl crate::value::Read for Index {
         let count = tape.take::<u16>()?;
         if count == 0 {
             return Ok(Index {
-                count: 0,
+                object_count: 0,
                 offset_size: 0,
                 offsets: vec![],
                 data: vec![],
@@ -45,7 +45,7 @@ impl crate::value::Read for Index {
             data.push(tape.take_given(size)?);
         }
         Ok(Index {
-            count,
+            object_count: count,
             offset_size,
             offsets,
             data,
@@ -185,7 +185,7 @@ mod tests {
 
     fn build(data: Vec<Vec<u8>>) -> Index {
         Index {
-            count: data.len() as u16,
+            object_count: data.len() as u16,
             offset_size: 0,
             offsets: vec![],
             data,

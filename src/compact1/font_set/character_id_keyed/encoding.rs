@@ -71,7 +71,7 @@ impl crate::walue::Read<&CharacterStrings> for Format0 {
         debug_assert_eq!(format, 0);
         Ok(Self {
             format,
-            dictionary_ids: tape.take_given(character_strings.count as usize)?,
+            dictionary_ids: tape.take_given(character_strings.object_count as usize)?,
         })
     }
 }

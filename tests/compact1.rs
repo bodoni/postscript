@@ -310,7 +310,7 @@ mod write {
             Fixture::SourceSerifPro,
         ] {
             let set = setup_font_set(fixture);
-            let glyph_count = set.character_strings[0].count as usize;
+            let glyph_count = set.character_strings[0].object_count as usize;
             let mut file = setup(fixture);
             let position = ok!(file.position());
             ok!(file.jump(position + offset(&set, Operator::CharSet)));

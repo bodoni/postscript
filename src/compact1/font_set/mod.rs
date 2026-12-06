@@ -92,9 +92,11 @@ impl crate::value::Read for Table {
                 0 => CharacterSet::ISOAdobe,
                 1 => CharacterSet::Expert,
                 2 => CharacterSet::ExpertSubset,
-                offset => {
-                    tape.jump_take_given(position, offset, character_strings[i].count as usize)?
-                }
+                offset => tape.jump_take_given(
+                    position,
+                    offset,
+                    character_strings[i].object_count as usize,
+                )?,
             });
             encodings.push(match get!(@single operations, Encoding) {
                 0 => Encoding::Standard,
@@ -204,7 +206,7 @@ impl crate::value::Write for Table {
         let serialize_top = |offsets: &Offsets| -> Result<Vec<u8>> {
             let top = walue::Write::to_bytes(&self.operations[0], &*top_overrides(offsets))?;
             Index {
-                count: 1,
+                object_count: 1,
                 offset_size: 0,
                 offsets: vec![],
                 data: vec![top],
@@ -226,7 +228,7 @@ impl crate::value::Write for Table {
                         data.push(walue::Write::to_bytes(operations, &overrides[..])?);
                     }
                     let dictionaries = Index {
-                        count: data.len() as u16,
+                        object_count: data.len() as u16,
                         offset_size: 0,
                         offsets: vec![],
                         data,
