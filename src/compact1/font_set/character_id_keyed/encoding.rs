@@ -22,11 +22,12 @@ pub struct Format0 {
 
 table! {
     /// A glyph-to-dictionary encoding in format 3.
-    pub Format3 {
-        format      (u8                ) = { 3 },       // format
-        range_count (u16               ),               // nRanges
-        ranges      (Vec<range::Record>) [range_count], // Range3
-        glyph_count (u16               ),               // sentinel
+    pub struct Format3 {
+        format: u8 = 3,             // format
+        range_count: u16,           // nRanges
+        #[count(range_count)]
+        ranges: Vec<range::Record>, // Range3
+        glyph_count: u16,           // sentinel
     }
 }
 

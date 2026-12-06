@@ -6,11 +6,11 @@ use crate::compact1::{Offset, OffsetSize};
 table! {
     @define
     /// An index of variable-sized objects.
-    pub Index {
-        count       (u16         ), // count
-        offset_size (OffsetSize  ), // offSize
-        offsets     (Vec<Offset> ), // offset
-        data        (Vec<Vec<u8>>), // data
+    pub struct Index {
+        count: u16,              // count
+        offset_size: OffsetSize, // offSize
+        offsets: Vec<Offset>,    // offset
+        data: Vec<Vec<u8>>,      // data
     }
 }
 
