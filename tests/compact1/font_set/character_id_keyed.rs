@@ -49,7 +49,7 @@ fn read() {
         record
             .dictionaries
             .iter()
-            .filter(|record| record.subroutines.len() > 0)
+            .filter(|record| !record.subroutines.is_empty())
             .count(),
         14,
     );
