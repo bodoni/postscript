@@ -51,7 +51,9 @@ pub struct Table {
 /// A record in a font set.
 #[derive(Clone, Debug)]
 pub enum Record {
+    /// A character-ID-keyed record.
     CharacterIDKeyed(character_id_keyed::Record),
+    /// A character-name-keyed record.
     CharacterNameKeyed(character_name_keyed::Record),
 }
 

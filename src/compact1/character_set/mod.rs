@@ -11,11 +11,17 @@ use crate::compact1::{GlyphID, StringID};
 /// A character set.
 #[derive(Clone, Debug)]
 pub enum Record {
+    /// The ISO Adobe character set.
     ISOAdobe,
+    /// The Expert character set.
     Expert,
+    /// The ExpertSubset character set.
     ExpertSubset,
+    /// Format 0.
     Format0(Format0),
+    /// Format 1.
     Format1(Format1),
+    /// Format 2.
     Format2(Format2),
 }
 

@@ -21,9 +21,13 @@ macro_rules! get(
 /// A glyph encoding.
 #[derive(Clone, Debug)]
 pub enum Record {
+    /// The standard encoding.
     Standard,
+    /// The expert encoding.
     Expert,
+    /// Format 0.
     Format0(Format0),
+    /// Format 1.
     Format1(Format1),
 }
 
