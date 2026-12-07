@@ -93,6 +93,21 @@ fn mapping() {
     assert!(!ok!(set.clone().remap([])));
 }
 
+#[test]
+fn seac() {
+    // Glyph one composes A and acute, whose codes are 65 and 194, without and with a width.
+    for code in [
+        vec![0x8b, 0x8b, 0xcc, 0xf7, 0x56, 0x0e],
+        vec![0x8b, 0x8b, 0x8b, 0xcc, 0xf7, 0x56, 0x0e],
+    ] {
+        let mut set = setup_font_set(Fixture::SourceSerifPro);
+        set.character_strings[0].0.data[1] = code;
+        let error = set.clone().remap([(0, 0), (1, 1), (2, 2)]).unwrap_err();
+        assert!(error.to_string().contains("seac"));
+        assert!(ok!(set.remap([(0, 0), (2, 1)])));
+    }
+}
+
 // Describe the operations, leaving out the offsets and resolving the string identifiers.
 fn describe(set: &FontSet, operations: &Operations) -> Vec<String> {
     operations

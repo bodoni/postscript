@@ -74,7 +74,8 @@ impl Table {
     /// and local subroutines that nothing refers to anymore are dropped, and the rest are
     /// renumbered in their order, with the calls rewritten accordingly. The subroutines stay as
     /// they are if any character string kept computes its operands or calls a subroutine with an
-    /// operand it does not give itself. Only font sets with a single font are supported.
+    /// operand it does not give itself. Accented characters composed with `endchar` (`seac`) and
+    /// font sets with more than one font are not supported.
     pub fn remap<T: IntoIterator<Item = (GlyphID, GlyphID)>>(&mut self, pairs: T) -> Result<bool> {
         let mut pairs = pairs.into_iter().collect::<Vec<_>>();
         pairs.sort();
@@ -220,7 +221,14 @@ impl Routines<'_> {
                     }
                 }
                 Return => return Ok(Flow::Return),
-                EndChar => return Ok(Flow::EndChar),
+                EndChar => {
+                    // The form taking the codes of two other glyphs in the standard encoding
+                    // to compose an accented one, with an optional width before them.
+                    if let 4 | 5 = state.stack.len() {
+                        raise!("found an accented character composed with endchar (seac)");
+                    }
+                    return Ok(Flow::EndChar);
+                }
                 RMoveTo | HMoveTo | VMoveTo | RLineTo | HLineTo | VLineTo | RRCurveTo
                 | HHCurveTo | VVCurveTo | HVCurveTo | VHCurveTo | RCurveLine | RLineCurve
                 | Flex | Flex1 | HFlex | HFlex1 => state.stack.clear(),
@@ -399,6 +407,9 @@ fn prune_subroutines(table: &mut Table) -> Result<()> {
         locals,
         calls: BTreeMap::new(),
     };
+    // All character strings are followed even if the subroutines are to stay as they are, so that
+    // the others are still checked.
+    let mut supported = true;
     for (glyph_id, dictionary_id) in dictionary_ids.iter().copied().enumerate() {
         if dictionary_id as usize >= routines.locals.len() {
             raise!("found a reference to a font dictionary that does not exist");
@@ -410,8 +421,11 @@ fn prune_subroutines(table: &mut Table) -> Result<()> {
             0,
         )?;
         if let Flow::Unsupported = flow {
-            return Ok(());
+            supported = false;
         }
+    }
+    if !supported {
+        return Ok(());
     }
 
     let calls = routines.calls;
