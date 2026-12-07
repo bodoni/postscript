@@ -21,10 +21,10 @@ impl Dictionaries {
 impl TryFrom<&Dictionaries> for Vec<Operations> {
     type Error = Error;
 
-    fn try_from(dictionatires: &Dictionaries) -> Result<Self> {
-        let mut values = Vec::with_capacity(dictionatires.len());
-        for index in 0..dictionatires.len() {
-            values.push(Dictionaries::get(dictionatires, index)?);
+    fn try_from(dictionaries: &Dictionaries) -> Result<Self> {
+        let mut values = Vec::with_capacity(dictionaries.len());
+        for index in 0..dictionaries.len() {
+            values.push(Dictionaries::get(dictionaries, index)?);
         }
         Ok(values)
     }

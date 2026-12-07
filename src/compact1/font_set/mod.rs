@@ -36,14 +36,15 @@ use crate::compact1::{CharacterSet, Encoding, Header, Operand, Operations, Opera
 /// A font set.
 #[derive(Clone, Debug)]
 pub struct Table {
-    pub header: Header,
-    pub names: Names,
-    pub operations: Vec<Operations>,
-    pub strings: Strings,
-    pub subroutines: Subroutines,
-    pub encodings: Vec<Encoding>,
-    pub character_strings: Vec<CharacterStrings>,
-    pub character_sets: Vec<CharacterSet>,
+    pub header: Header,                           // Header
+    pub names: Names,                             // Name INDEX
+    pub operations: Vec<Operations>,              // Top DICT INDEX
+    pub strings: Strings,                         // String INDEX
+    pub subroutines: Subroutines,                 // Global Subr INDEX
+    pub encodings: Vec<Encoding>,                 // Encodings
+    pub character_strings: Vec<CharacterStrings>, // CharStrings INDEX
+    pub character_sets: Vec<CharacterSet>,        // Charsets
+
     pub records: Vec<Record>,
 }
 
@@ -124,9 +125,9 @@ impl crate::value::Read for Table {
 impl crate::value::Write for Table {
     /// Write the font set.
     ///
-    /// The structures are written in the order given in the standard, except for the character
-    /// strings, which are written last. Offsets in dictionaries are written using the fixed
-    /// five-byte encoding. Only font sets with a single font are supported.
+    /// The structures are written in the order of the specification except for the character
+    /// strings, which come last. Offsets in dictionaries take the five-byte encoding. Only font
+    /// sets with one font are supported.
     fn write<T: crate::tape::Write>(&self, tape: &mut T) -> Result<()> {
         use crate::compact1::index::Index;
         use crate::walue;

@@ -36,7 +36,7 @@ impl TryFrom<Number> for StringID {
     fn try_from(number: Number) -> Result<Self> {
         match number {
             Number::Integer(value) if value >= 0 => Ok(value as Self),
-            _ => raise!("found a malformed string ID"),
+            _ => raise!("found a malformed string identifier"),
         }
     }
 }

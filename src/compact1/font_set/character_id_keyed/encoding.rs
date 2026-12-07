@@ -4,7 +4,7 @@ use crate::Result;
 use crate::compact1::font_set::character_id_keyed::range;
 use crate::compact1::index::CharacterStrings;
 
-/// An encoding of a glyph-to-dictionary mapping.
+/// A glyph-to-dictionary encoding.
 #[derive(Clone, Debug)]
 pub enum Record {
     /// Format 0.
@@ -31,22 +31,6 @@ table! {
     }
 }
 
-impl crate::value::Write for Record {
-    fn write<T: crate::tape::Write>(&self, tape: &mut T) -> Result<()> {
-        match self {
-            Self::Format0(encoding) => tape.give(encoding),
-            Self::Format3(encoding) => tape.give(encoding),
-        }
-    }
-}
-
-impl crate::value::Write for Format0 {
-    fn write<T: crate::tape::Write>(&self, tape: &mut T) -> Result<()> {
-        tape.give(&0u8)?;
-        tape.give_bytes(&self.dictionary_ids)
-    }
-}
-
 impl crate::walue::Read<&CharacterStrings> for Record {
     fn read<T: crate::tape::Read>(
         tape: &mut T,
@@ -62,6 +46,15 @@ impl crate::walue::Read<&CharacterStrings> for Record {
     }
 }
 
+impl crate::value::Write for Record {
+    fn write<T: crate::tape::Write>(&self, tape: &mut T) -> Result<()> {
+        match self {
+            Self::Format0(encoding) => tape.give(encoding),
+            Self::Format3(encoding) => tape.give(encoding),
+        }
+    }
+}
+
 impl crate::walue::Read<&CharacterStrings> for Format0 {
     fn read<T: crate::tape::Read>(
         tape: &mut T,
@@ -73,6 +66,13 @@ impl crate::walue::Read<&CharacterStrings> for Format0 {
             format,
             dictionary_ids: tape.take_given(character_strings.object_count as usize)?,
         })
+    }
+}
+
+impl crate::value::Write for Format0 {
+    fn write<T: crate::tape::Write>(&self, tape: &mut T) -> Result<()> {
+        tape.give(&0u8)?;
+        tape.give_bytes(&self.dictionary_ids)
     }
 }
 

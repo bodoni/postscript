@@ -3,13 +3,55 @@
 #[cfg(test)]
 mod tests;
 
+macro_rules! index {
+    ($(#[$attribute:meta])* pub $structure:ident) => (
+        index! { @define $(#[$attribute])* pub $structure }
+        index! { @read $structure }
+    );
+    (@define $(#[$attribute:meta])* pub $structure:ident) => (
+        $(#[$attribute])*
+        #[derive(Clone, Debug)]
+        pub struct $structure(pub $crate::compact1::index::Index);
+        dereference! { $structure::0 => $crate::compact1::index::Index }
+
+        impl $crate::value::Write for $structure {
+            #[inline]
+            fn write<T: $crate::tape::Write>(&self, tape: &mut T) -> $crate::Result<()> {
+                tape.give(&self.0)
+            }
+        }
+    );
+    (@read $structure:ident) => (
+        impl $crate::value::Read for $structure {
+            #[inline]
+            fn read<T: $crate::tape::Read>(tape: &mut T) -> $crate::Result<Self> {
+                Ok($structure(tape.take()?))
+            }
+        }
+    );
+}
+
+mod character_strings;
+mod dictionaries;
+mod names;
+mod strings;
+mod subroutines;
+
+pub use character_strings::CharacterStrings;
+pub use dictionaries::Dictionaries;
+pub use names::Names;
+pub use strings::Strings;
+pub use subroutines::Subroutines;
+
+pub(crate) use strings::STANDARD_STRING_COUNT;
+
 use crate::Result;
 use crate::compact1::{Offset, OffsetSize};
 
 table! {
     @define
     /// An index of variable-sized objects.
-    pub struct Index {
+    pub struct Index { // INDEX
         object_count: u16,       // count
         offset_size: OffsetSize, // offSize
         offsets: Vec<Offset>,    // offset
@@ -76,8 +118,8 @@ impl crate::value::Write for Index {
             };
             offsets.push(offset);
         }
-        // The stored offset size is retained if it suffices, for the sake of reproducibility, and
-        // the smallest sufficient one is used otherwise.
+        // The stored offset size is kept if it suffices, for reproducibility, and the smallest
+        // sufficient one is taken otherwise.
         let offset_size = match offset {
             0..=0xff => 1,
             0x100..=0xffff => 2,
@@ -100,45 +142,3 @@ impl crate::value::Write for Index {
         Ok(())
     }
 }
-
-macro_rules! index {
-    ($(#[$attribute:meta])* pub $structure:ident) => (
-        index! { @define $(#[$attribute])* pub $structure }
-        index! { @read $structure }
-    );
-    (@define $(#[$attribute:meta])* pub $structure:ident) => (
-        $(#[$attribute])*
-        #[derive(Clone, Debug)]
-        pub struct $structure(pub $crate::compact1::index::Index);
-        dereference! { $structure::0 => $crate::compact1::index::Index }
-
-        impl $crate::value::Write for $structure {
-            #[inline]
-            fn write<T: $crate::tape::Write>(&self, tape: &mut T) -> $crate::Result<()> {
-                tape.give(&self.0)
-            }
-        }
-    );
-    (@read $structure:ident) => (
-        impl $crate::value::Read for $structure {
-            #[inline]
-            fn read<T: $crate::tape::Read>(tape: &mut T) -> $crate::Result<Self> {
-                Ok($structure(tape.take()?))
-            }
-        }
-    );
-}
-
-mod character_strings;
-mod dictionaries;
-mod names;
-mod strings;
-mod subroutines;
-
-pub use character_strings::CharacterStrings;
-pub use dictionaries::Dictionaries;
-pub use names::Names;
-pub use strings::Strings;
-pub use subroutines::Subroutines;
-
-pub(crate) use strings::STANDARD_STRING_COUNT;

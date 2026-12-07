@@ -8,6 +8,14 @@ use postscript::tape::Read;
 use crate::support::{Fixture, bytes, setup_font_set};
 
 #[test]
+fn mapping() {
+    let mut set = setup_font_set(Fixture::SourceSerifPro);
+    assert!(set.remap([(0, 1), (1, 0)]).is_err());
+    assert!(set.remap([(0, 0), (1, 0)]).is_err());
+    assert!(!ok!(set.clone().remap([])));
+}
+
+#[test]
 fn remap() {
     for fixture in [
         Fixture::Hirakatana,
@@ -83,14 +91,6 @@ fn remap() {
             }
         }
     }
-}
-
-#[test]
-fn mapping() {
-    let mut set = setup_font_set(Fixture::SourceSerifPro);
-    assert!(set.remap([(0, 1), (1, 0)]).is_err());
-    assert!(set.remap([(0, 0), (1, 0)]).is_err());
-    assert!(!ok!(set.clone().remap([])));
 }
 
 #[test]

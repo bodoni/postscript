@@ -4,7 +4,7 @@ use crate::Result;
 use crate::tape::Read;
 use crate::type2::{Operand, Operation, Operator, number};
 
-/// A charstring program.
+/// A character-string program.
 pub struct Program<'l> {
     routine: Routine<'l>,
     global: &'l [Vec<u8>],

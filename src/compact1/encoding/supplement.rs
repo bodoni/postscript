@@ -6,7 +6,7 @@ use crate::compact1::StringID;
 table! {
     /// A supplement of a glyph encoding.
     #[derive(Copy)]
-    pub struct Record {
+    pub struct Record { // Supplement
         code: u8,            // code
         string_id: StringID, // glyph
     }

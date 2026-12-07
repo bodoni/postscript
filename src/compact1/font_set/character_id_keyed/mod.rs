@@ -11,11 +11,12 @@ use crate::compact1::{Number, Operations, Operator, StringID};
 /// A character-ID-keyed record in a font set.
 #[derive(Clone, Debug)]
 pub struct Record {
-    pub registry: StringID,
-    pub ordering: StringID,
-    pub supplement: Number,
-    pub encoding: encoding::Record,
-    pub operations: Vec<Operations>,
+    pub registry: StringID,          // Registry
+    pub ordering: StringID,          // Ordering
+    pub supplement: Number,          // Supplement
+    pub encoding: encoding::Record,  // FDSelect
+    pub operations: Vec<Operations>, // Font DICT INDEX
+
     pub dictionaries: Vec<dictionary::Record>,
 }
 

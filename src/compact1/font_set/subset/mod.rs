@@ -1,3 +1,6 @@
+#[cfg(test)]
+mod tests;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Cursor;
 
@@ -11,11 +14,11 @@ use crate::compact1::{CharacterSet, Encoding, GlyphID, Number, Operations, Opera
 use crate::tape::Read;
 use crate::type2;
 
-// The character string drawing nothing.
+// A character string that draws nothing.
 const ENDCHAR: u8 = 0x0e;
 
-// The operators of the top and font dictionaries whose operands are string identifiers, which are
-// the first two in the case of ROS and the only one otherwise.
+// Operators of the top and font dictionaries taking string identifiers: the first two operands
+// for ROS and the only one otherwise.
 const STRING_OPERATORS: [Operator; 10] = [
     Operator::Version,
     Operator::Notice,
@@ -29,8 +32,16 @@ const STRING_OPERATORS: [Operator; 10] = [
     Operator::FontName,
 ];
 
-// The deepest nesting of subroutine calls that the specification allows.
+// The deepest nesting of subroutine calls allowed by the specification.
 const MAXIMUM_DEPTH: usize = 10;
+
+// Routines to follow, with the subroutine calls found in each keyed by the start of the operand.
+struct Routines<'l> {
+    character_strings: &'l [Vec<u8>],
+    global: &'l [Vec<u8>],
+    locals: Vec<&'l [Vec<u8>]>,
+    calls: BTreeMap<Routine, BTreeMap<usize, (usize, Routine)>>,
+}
 
 enum Flow {
     EndChar,
@@ -47,35 +58,27 @@ enum Routine {
 
 #[derive(Default)]
 struct State {
-    // The operands, with the routine giving each integer one, its start and end, and its value.
+    // For each integer operand, the routine pushing it, its start and end there, and its value.
     stack: Vec<Option<(Routine, usize, usize, i32)>>,
     stems: usize,
 }
 
-// Routines being followed, together with the subroutine calls found in each, which are keyed by
-// the start of their operands.
-struct Routines<'l> {
-    character_strings: &'l [Vec<u8>],
-    global: &'l [Vec<u8>],
-    locals: Vec<&'l [Vec<u8>]>,
-    calls: BTreeMap<Routine, BTreeMap<usize, (usize, Routine)>>,
-}
-
 impl Table {
-    /// Remap glyphs given pairs of original and new identifiers, which are to increase together,
-    /// and return whether any glyph remains.
+    /// Remap glyphs and return whether any glyph remains.
     ///
-    /// Glyphs absent from the pairs are dropped. Each glyph kept takes its character string, its
-    /// entry in the character set, and its font dictionary to its new identifier, and the
-    /// identifiers that no glyph is mapped to get an empty character string, the string identifier
-    /// zero, and the first font dictionary kept. Custom encodings are remapped likewise unless the
-    /// identifiers are kept. The font dictionaries that no glyph kept refers to are dropped
-    /// together with their private dictionaries and local subroutines. The strings and the global
-    /// and local subroutines that nothing refers to anymore are dropped, and the rest are
-    /// renumbered in their order, with the calls rewritten accordingly. The subroutines stay as
-    /// they are if any character string kept computes its operands or calls a subroutine with an
-    /// operand it does not give itself. Accented characters composed with `endchar` (`seac`) and
-    /// font sets with more than one font are not supported.
+    /// The pairs map original identifiers to new ones, and both are to increase together. Glyphs
+    /// absent from the pairs are dropped. Each glyph kept takes along its character string, its
+    /// entry in the character set, and its font dictionary; new identifiers that no glyph maps to
+    /// get an empty character string, string identifier zero, and the first font dictionary kept.
+    /// Custom encodings are remapped unless the identifiers stay the same.
+    ///
+    /// The font dictionaries, strings, and subroutines that nothing refers to anymore are dropped,
+    /// and the rest are renumbered in order with the calls rewritten. The subroutines stay as they
+    /// are if a character string uses arithmetic, storage, or conditional operators or calls a
+    /// subroutine with an operand that the calling routine does not push itself.
+    ///
+    /// Accented characters composed with `endchar` (`seac`) and font sets with more than one font
+    /// are not supported.
     pub fn remap<T: IntoIterator<Item = (GlyphID, GlyphID)>>(&mut self, pairs: T) -> Result<bool> {
         let mut pairs = pairs.into_iter().collect::<Vec<_>>();
         pairs.sort();
@@ -113,8 +116,8 @@ impl Table {
         index.offsets = vec![];
         index.data = data;
 
-        // The predefined expert character sets, whose string identifiers are not available, stay
-        // as they are if the identifiers are kept.
+        // The predefined expert character sets, whose string identifiers are unknown, stay as they
+        // are if the identifiers stay the same.
         let expert = matches!(
             self.character_sets[0],
             CharacterSet::Expert | CharacterSet::ExpertSubset,
@@ -206,8 +209,8 @@ impl Routines<'_> {
                         CallSubr => Routine::Local(dictionary_id, index as usize),
                         _ => Routine::Global(index as usize),
                     };
-                    // A routine reached from glyphs with different local subroutines might
-                    // call different ones with the same operand.
+                    // A routine reached from glyphs with different local subroutines can call
+                    // different ones with the same operand.
                     let calls = self.calls.entry(routine).or_default();
                     if *calls.entry(start).or_insert((end, callee)) != (end, callee) {
                         return Ok(Flow::Unsupported);
@@ -222,8 +225,8 @@ impl Routines<'_> {
                 }
                 Return => return Ok(Flow::Return),
                 EndChar => {
-                    // The form taking the codes of two other glyphs in the standard encoding
-                    // to compose an accented one, with an optional width before them.
+                    // The seac form: an optional width, two offsets, and the codes of two
+                    // glyphs in the standard encoding.
                     if let 4 | 5 = state.stack.len() {
                         raise!("found an accented character composed with endchar (seac)");
                     }
@@ -238,7 +241,7 @@ impl Routines<'_> {
     }
 }
 
-// Return the character set of string identifiers indexed by glyph, in the most compact format.
+// Build the most compact character set with the string identifiers of the glyphs.
 fn character_set(string_ids: &[StringID]) -> CharacterSet {
     let rest = string_ids.get(1..).unwrap_or_default();
     let mut runs: Vec<(StringID, usize)> = vec![];
@@ -327,7 +330,7 @@ fn keep<T>(values: Vec<T>, indices: &BTreeSet<u8>) -> Vec<T> {
 
 // Keep only the custom strings referred to, renumbered in their order.
 fn prune_strings(table: &mut Table) -> Result<()> {
-    // The character sets of fonts keyed by character identifiers hold those identifiers, and the
+    // The character sets of character-ID-keyed fonts hold character identifiers, and the
     // predefined ones refer to standard strings only.
     let mut glyph_string_ids = match (&table.records[0], &table.character_sets[0]) {
         (
@@ -384,8 +387,8 @@ fn prune_strings(table: &mut Table) -> Result<()> {
     Ok(())
 }
 
-// Keep only the global and local subroutines that the character strings call, directly or not,
-// renumbered in their order, and rewrite the calls accordingly.
+// Keep only the subroutines that the character strings call, directly or not, renumbered in
+// order, and rewrite the calls.
 fn prune_subroutines(table: &mut Table) -> Result<()> {
     let count = table.character_strings[0].data.len();
     let (dictionary_ids, locals) = match &table.records[0] {
@@ -407,8 +410,7 @@ fn prune_subroutines(table: &mut Table) -> Result<()> {
         locals,
         calls: BTreeMap::new(),
     };
-    // All character strings are followed even if the subroutines are to stay as they are, so that
-    // the others are still checked.
+    // All character strings are followed, even after an unsupported one, so that each is checked.
     let mut supported = true;
     for (glyph_id, dictionary_id) in dictionary_ids.iter().copied().enumerate() {
         if dictionary_id as usize >= routines.locals.len() {
@@ -518,10 +520,9 @@ fn prune_subroutines(table: &mut Table) -> Result<()> {
     Ok(())
 }
 
-// Remap the glyph-to-dictionary encoding, in format 3, or in format 0 if it is smaller, and keep
-// only the font dictionaries that the glyphs kept refer to, together with their private
-// dictionaries and local subroutines, renumbered in their order. The identifiers that no glyph is
-// mapped to refer to the first dictionary kept.
+// Remap the glyph-to-dictionary encoding, in format 3 or the smaller format 0, and keep only the
+// font dictionaries that the glyphs kept refer to, renumbered in order. New identifiers that no
+// glyph maps to refer to the first dictionary kept.
 fn remap_dictionaries(
     record: &mut character_id_keyed::Record,
     pairs: &[(GlyphID, GlyphID)],
@@ -576,9 +577,9 @@ fn remap_dictionaries(
     Ok(())
 }
 
-// Return the codes of the glyphs of a custom encoding remapped, which stays as it is otherwise.
+// Remap a custom encoding; a predefined one stays as it is.
 fn remap_encoding(value: &Encoding, pairs: &[(GlyphID, GlyphID)]) -> Result<Encoding> {
-    // The codes are given to the glyphs starting from glyph one in order.
+    // The codes belong to the glyphs in order starting from glyph one.
     let (codes, supplements) = match value {
         Encoding::Standard | Encoding::Expert => return Ok(value.clone()),
         Encoding::Format0(value) => (value.codes.clone(), &value.supplements),
@@ -687,60 +688,4 @@ fn visit_string_ids(
         function(&mut supplement.string_id);
     }
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{character_set, remap_encoding};
-    use crate::compact1::{CharacterSet, Encoding, encoding};
-
-    macro_rules! ok(($result:expr) => ($result.unwrap()));
-
-    #[test]
-    fn character_sets() {
-        match character_set(&[0, 1, 3]) {
-            CharacterSet::Format0(value) => assert_eq!(value.string_ids, [1, 3]),
-            _ => unreachable!(),
-        }
-        match character_set(&[0, 5, 6, 7, 100]) {
-            CharacterSet::Format1(value) => assert_eq!(
-                value
-                    .ranges
-                    .iter()
-                    .map(|range| (range.first_string_id, range.left_count))
-                    .collect::<Vec<_>>(),
-                [(5, 2), (100, 0)],
-            ),
-            _ => unreachable!(),
-        }
-        match character_set(&(0..600).collect::<Vec<_>>()) {
-            CharacterSet::Format2(value) => {
-                assert_eq!(value.ranges.len(), 1);
-                assert_eq!(value.ranges[0].left_count, 598);
-            }
-            _ => unreachable!(),
-        }
-    }
-
-    #[test]
-    fn encodings() {
-        // Glyphs one to three are encoded, and glyph one is dropped.
-        let value = Encoding::Format0(encoding::Format0 {
-            format: 0,
-            code_count: 3,
-            codes: vec![65, 66, 67],
-            supplements: vec![],
-        });
-        match ok!(remap_encoding(&value, &[(0, 0), (2, 1), (3, 2)])) {
-            Encoding::Format0(value) => assert_eq!(value.codes, [66, 67]),
-            _ => unreachable!(),
-        }
-        // Gaps among the glyphs encoded cannot be expressed.
-        assert!(remap_encoding(&value, &[(0, 0), (2, 2)]).is_err());
-        // The predefined encodings stay.
-        assert!(matches!(
-            ok!(remap_encoding(&Encoding::Standard, &[(0, 0), (2, 1)])),
-            Encoding::Standard,
-        ));
-    }
 }

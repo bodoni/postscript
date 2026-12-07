@@ -9,8 +9,8 @@ use crate::compact1::index::Subroutines;
 /// A character-name-keyed record in a font set.
 #[derive(Clone, Debug)]
 pub struct Record {
-    pub operations: Operations,
-    pub subroutines: Subroutines,
+    pub operations: Operations,   // Private DICT
+    pub subroutines: Subroutines, // Local Subr INDEX
 }
 
 impl crate::walue::Read<(u64, &Operations)> for Record {

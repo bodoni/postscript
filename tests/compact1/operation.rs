@@ -99,10 +99,9 @@ fn write_given() {
 
     use crate::support::{Fixture, setup};
 
-    // Offsets are expected to be encoded using the fixed five-byte encoding, and the rest using
-    // the shortest encoding. The other fixtures deviate: NotoSansJP encodes string identifiers
-    // using three bytes and reals with trailing digits, and SourceSerifPro encodes some offsets
-    // using three bytes.
+    // Offsets are to take the five-byte encoding and the rest the shortest one. The other fixtures
+    // deviate: NotoSansJP encodes string identifiers in three bytes and reals with trailing
+    // digits, and SourceSerifPro encodes some offsets in three bytes.
     const OFFSETS: [Operator; 6] = [
         Operator::CharSet,
         Operator::Encoding,
