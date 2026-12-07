@@ -162,6 +162,136 @@ mod noto_sans_indirect {
     }
 }
 
+mod remap {
+    use std::io::Cursor;
+
+    use postscript::compact1::font_set::Record;
+    use postscript::compact1::font_set::character_id_keyed::encoding;
+    use postscript::compact1::{CharacterSet, FontSet, GlyphID, StringID};
+    use postscript::tape::{Read, Write};
+
+    use crate::support::{Fixture, setup_font_set};
+
+    #[test]
+    fn font_set() {
+        for fixture in [
+            Fixture::Hirakatana,
+            Fixture::NotoSansJP,
+            Fixture::SourceSerifPro,
+        ] {
+            let set = setup_font_set(fixture);
+            let count = set.character_strings[0].data.len();
+            let glyph_ids = (0..count as GlyphID).step_by(3).collect::<Vec<_>>();
+            for pairs in [
+                glyph_ids
+                    .iter()
+                    .map(|glyph_id| (*glyph_id, *glyph_id))
+                    .collect::<Vec<_>>(),
+                glyph_ids.iter().copied().zip(0..).collect(),
+            ] {
+                let mut other = set.clone();
+                assert!(ok!(other.remap(pairs.iter().copied())));
+                let data = bytes(&other);
+                let other = ok!(Cursor::new(&data).take::<FontSet>());
+                assert_eq!(bytes(&other), data);
+
+                let other_count = pairs.last().unwrap().1 as usize + 1;
+                assert_eq!(other.character_strings[0].data.len(), other_count);
+                let string_ids = (string_ids(&set, count), string_ids(&other, other_count));
+                let dictionary_ids = (
+                    dictionary_ids(&set, count),
+                    dictionary_ids(&other, other_count),
+                );
+                for glyph_id in 0..other_count {
+                    // The glyphs kept stay, and the others are empty.
+                    let original = pairs
+                        .iter()
+                        .find(|(_, other_glyph_id)| *other_glyph_id as usize == glyph_id)
+                        .map(|(glyph_id, _)| *glyph_id as usize);
+                    match original {
+                        Some(original) => {
+                            assert_eq!(
+                                other.character_strings[0].data[glyph_id],
+                                set.character_strings[0].data[original],
+                            );
+                            assert_eq!(string_ids.1[glyph_id], string_ids.0[original]);
+                            assert_eq!(dictionary_ids.1[glyph_id], dictionary_ids.0[original]);
+                        }
+                        _ => {
+                            assert_eq!(other.character_strings[0].data[glyph_id], [14]);
+                            assert_eq!(string_ids.1[glyph_id], 0);
+                            assert_eq!(dictionary_ids.1[glyph_id], 0);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn mapping() {
+        let mut set = setup_font_set(Fixture::SourceSerifPro);
+        assert!(set.remap([(0, 1), (1, 0)]).is_err());
+        assert!(set.remap([(0, 0), (1, 0)]).is_err());
+        assert!(!ok!(set.clone().remap([])));
+    }
+
+    fn bytes<T: postscript::value::Write>(value: &T) -> Vec<u8> {
+        let mut cursor = Cursor::new(vec![]);
+        ok!(cursor.give(value));
+        cursor.into_inner()
+    }
+
+    // Return the font dictionaries of the glyphs, which are zero for fonts not keyed by character
+    // identifiers.
+    fn dictionary_ids(set: &FontSet, count: usize) -> Vec<u8> {
+        let Record::CharacterIDKeyed(record) = &set.records[0] else {
+            return vec![0; count];
+        };
+        match &record.encoding {
+            encoding::Record::Format0(value) => value.dictionary_ids.clone(),
+            encoding::Record::Format3(value) => {
+                let mut values = vec![0; count];
+                for (index, range) in value.ranges.iter().enumerate() {
+                    let end = value
+                        .ranges
+                        .get(index + 1)
+                        .map(|range| range.first_glyph_id)
+                        .unwrap_or(value.glyph_count) as usize;
+                    values[range.first_glyph_id as usize..end].fill(range.dictionary_id);
+                }
+                values
+            }
+        }
+    }
+
+    // Return the string identifiers of the glyphs.
+    fn string_ids(set: &FontSet, count: usize) -> Vec<StringID> {
+        let mut values = vec![0];
+        match &set.character_sets[0] {
+            CharacterSet::ISOAdobe => values.extend(1..count as StringID),
+            CharacterSet::Format0(value) => values.extend(value.string_ids.iter().copied()),
+            CharacterSet::Format1(value) => {
+                for range in value.ranges.iter() {
+                    values.extend(
+                        (0..=range.left_count as StringID)
+                            .map(|index| range.first_string_id + index),
+                    );
+                }
+            }
+            CharacterSet::Format2(value) => {
+                for range in value.ranges.iter() {
+                    values
+                        .extend((0..=range.left_count).map(|index| range.first_string_id + index));
+                }
+            }
+            _ => unreachable!(),
+        }
+        assert_eq!(values.len(), count);
+        values
+    }
+}
+
 mod source_serif {
     use crate::support::{Fixture, setup_font_set};
 
