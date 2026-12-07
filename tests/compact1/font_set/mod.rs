@@ -7,7 +7,7 @@ fn write() {
     use std::io::Cursor;
 
     use postscript::compact1::font_set::Record;
-    use postscript::compact1::{FontSet, Operator};
+    use postscript::compact1::{FontSet, Number, Operator};
     use postscript::tape::Read;
 
     use crate::support::{Fixture, bytes, setup_font_set};
@@ -73,6 +73,48 @@ fn write() {
             offset + bytes(&other.character_strings[0]).len(),
             data.len(),
         );
+
+        // The private dictionaries are expected to be followed immediately by their local
+        // subroutines, if referred to, and then by the next private dictionary or the character
+        // strings.
+        let privates = match &other.records[0] {
+            Record::CharacterIDKeyed(record) => record
+                .operations
+                .iter()
+                .zip(record.dictionaries.iter())
+                .map(|(operations, dictionary)| {
+                    (operations, &dictionary.operations, &dictionary.subroutines)
+                })
+                .collect::<Vec<_>>(),
+            Record::CharacterNameKeyed(record) => {
+                vec![(
+                    &other.operations[0],
+                    &record.operations,
+                    &record.subroutines,
+                )]
+            }
+        };
+        let mut ranges = privates
+            .into_iter()
+            .map(|(operations, private, subroutines)| {
+                let (size, start) = match ok!(operations.get(Operator::Private)) {
+                    [Number::Integer(size), Number::Integer(start)] => {
+                        (*size as usize, *start as usize)
+                    }
+                    _ => unreachable!(),
+                };
+                let mut end = start + size;
+                if private.contains_key(&Operator::Subrs) {
+                    end += bytes(subroutines).len();
+                }
+                (start, end)
+            })
+            .collect::<Vec<_>>();
+        ranges.sort();
+        ranges.push((offset, offset));
+        for pair in ranges.windows(2) {
+            assert_eq!(pair[0].1, pair[1].0);
+        }
     }
 }
 

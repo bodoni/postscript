@@ -158,20 +158,26 @@ impl crate::value::Write for Table {
         let character_strings = self.character_strings[0].to_bytes()?;
 
         // The private dictionaries are written with their local subroutines immediately after,
-        // so the offset to the latter equals the size of the former.
+        // so the offset to the latter equals the size of the former. The local subroutines are
+        // left out if nothing refers to them.
         let mut privates = vec![];
         let mut private_subroutines = vec![];
+        let mut push = |operations: &Operations, subroutines: &Subroutines| -> Result<()> {
+            privates.push(serialize(operations, subroutines)?);
+            private_subroutines.push(if referred(operations, subroutines) {
+                subroutines.to_bytes()?
+            } else {
+                vec![]
+            });
+            Ok(())
+        };
         match &self.records[0] {
             Record::CharacterIDKeyed(record) => {
                 for dictionary in record.dictionaries.iter() {
-                    privates.push(serialize(&dictionary.operations, &dictionary.subroutines)?);
-                    private_subroutines.push(dictionary.subroutines.to_bytes()?);
+                    push(&dictionary.operations, &dictionary.subroutines)?;
                 }
             }
-            Record::CharacterNameKeyed(record) => {
-                privates.push(serialize(&record.operations, &record.subroutines)?);
-                private_subroutines.push(record.subroutines.to_bytes()?);
-            }
+            Record::CharacterNameKeyed(record) => push(&record.operations, &record.subroutines)?,
         }
 
         // The sizes of the top and font dictionaries do not depend on the offsets, so they are
@@ -308,10 +314,15 @@ impl crate::walue::Read<(u64, &Operations, &CharacterStrings)> for Record {
     }
 }
 
+// Return whether the private dictionary refers to the local subroutines.
+fn referred(operations: &Operations, subroutines: &Subroutines) -> bool {
+    operations.contains_key(&Operator::Subrs) || !subroutines.is_empty()
+}
+
 fn serialize(operations: &Operations, subroutines: &Subroutines) -> Result<Vec<u8>> {
     use crate::walue::Write;
 
-    if operations.contains_key(&Operator::Subrs) || !subroutines.is_empty() {
+    if referred(operations, subroutines) {
         let size = operations
             .to_bytes(&[(Operator::Subrs, vec![0.into()])][..])?
             .len();
