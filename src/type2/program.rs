@@ -320,7 +320,7 @@ impl<'l> Routine<'l> {
 dereference! { Routine<'l>::tape => Cursor<&'l [u8]> }
 
 #[inline]
-fn bias(count: usize) -> i32 {
+pub(crate) fn bias(count: usize) -> i32 {
     if count < 1240 {
         107
     } else if count < 33900 {

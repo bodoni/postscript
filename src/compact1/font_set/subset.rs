@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::Cursor;
 
 use crate::Result;
 use crate::compact1::character_set::{self, range};
@@ -7,9 +8,11 @@ use crate::compact1::font_set::character_id_keyed;
 use crate::compact1::font_set::{Record, Table};
 use crate::compact1::index::STANDARD_STRING_COUNT;
 use crate::compact1::{CharacterSet, Encoding, GlyphID, Number, Operations, Operator, StringID};
+use crate::tape::Read;
+use crate::type2;
 
 // The character string drawing nothing.
-const ENDCHAR: u8 = 14;
+const ENDCHAR: u8 = 0x0e;
 
 // The operators of the top and font dictionaries whose operands are string identifiers, which are
 // the first two in the case of ROS and the only one otherwise.
@@ -26,6 +29,38 @@ const STRING_OPERATORS: [Operator; 10] = [
     Operator::FontName,
 ];
 
+// The deepest nesting of subroutine calls that the specification allows.
+const MAXIMUM_DEPTH: usize = 10;
+
+enum Flow {
+    EndChar,
+    Return,
+    Unsupported,
+}
+
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+enum Routine {
+    CharacterString(usize),
+    Global(usize),
+    Local(usize, usize),
+}
+
+#[derive(Default)]
+struct State {
+    // The operands, with the routine giving each integer one, its start and end, and its value.
+    stack: Vec<Option<(Routine, usize, usize, i32)>>,
+    stems: usize,
+}
+
+// Routines being followed, together with the subroutine calls found in each, which are keyed by
+// the start of their operands.
+struct Routines<'l> {
+    character_strings: &'l [Vec<u8>],
+    global: &'l [Vec<u8>],
+    locals: Vec<&'l [Vec<u8>]>,
+    calls: BTreeMap<Routine, BTreeMap<usize, (usize, Routine)>>,
+}
+
 impl Table {
     /// Remap glyphs given pairs of original and new identifiers, which are to increase together,
     /// and return whether any glyph remains.
@@ -35,9 +70,11 @@ impl Table {
     /// identifiers that no glyph is mapped to get an empty character string, the string identifier
     /// zero, and the first font dictionary kept. Custom encodings are remapped likewise unless the
     /// identifiers are kept. The font dictionaries that no glyph kept refers to are dropped
-    /// together with their private dictionaries and local subroutines. The strings that nothing
-    /// refers to anymore are dropped, and the rest are renumbered in their order. The global
-    /// subroutines stay as they are. Only font sets with a single font are supported.
+    /// together with their private dictionaries and local subroutines. The strings and the global
+    /// and local subroutines that nothing refers to anymore are dropped, and the rest are
+    /// renumbered in their order, with the calls rewritten accordingly. The subroutines stay as
+    /// they are if any character string kept computes its operands or calls a subroutine with an
+    /// operand it does not give itself. Only font sets with a single font are supported.
     pub fn remap<T: IntoIterator<Item = (GlyphID, GlyphID)>>(&mut self, pairs: T) -> Result<bool> {
         let mut pairs = pairs.into_iter().collect::<Vec<_>>();
         pairs.sort();
@@ -96,7 +133,100 @@ impl Table {
             remap_dictionaries(record, &pairs, original_count, count)?;
         }
         prune_strings(self)?;
+        prune_subroutines(self)?;
         Ok(count > 0)
+    }
+}
+
+impl Routines<'_> {
+    // Follow a routine as executed, recording the subroutine calls.
+    fn follow(
+        &mut self,
+        routine: Routine,
+        dictionary_id: usize,
+        state: &mut State,
+        depth: usize,
+    ) -> Result<Flow> {
+        use type2::Operator::*;
+
+        let code: &[u8] = match routine {
+            Routine::CharacterString(index) => &self.character_strings[index],
+            Routine::Global(index) => &self.global[index],
+            Routine::Local(dictionary_id, index) => &self.locals[dictionary_id][index],
+        };
+        let mut tape = Cursor::new(code);
+        loop {
+            let start = tape.position() as usize;
+            let Some(first) = code.get(start).copied() else {
+                return Ok(Flow::Return);
+            };
+            if let 0x1c | 0x20..=0xff = first {
+                let value = type2::number::read(&mut tape)?;
+                let end = tape.position() as usize;
+                state.stack.push((value.fract() == 0.0).then_some((
+                    routine,
+                    start,
+                    end,
+                    value as i32,
+                )));
+                continue;
+            }
+            let operator = if first == 0x0c {
+                type2::Operator::from_code(tape.take::<u16>()?)?
+            } else {
+                type2::Operator::from_code(tape.take::<u8>()? as u16)?
+            };
+            match operator {
+                HStem | VStem | HStemHM | VStemHM => {
+                    state.stems += state.stack.len() >> 1;
+                    state.stack.clear();
+                }
+                HintMask | CntrMask => {
+                    state.stems += state.stack.len() >> 1;
+                    state.stack.clear();
+                    let _: Vec<u8> = tape.take_given((state.stems + 7) >> 3)?;
+                }
+                CallSubr | CallGSubr => {
+                    let Some(Some((other, start, end, value))) = state.stack.pop() else {
+                        return Ok(Flow::Unsupported);
+                    };
+                    if other != routine {
+                        return Ok(Flow::Unsupported);
+                    }
+                    let count = match operator {
+                        CallSubr => self.locals[dictionary_id].len(),
+                        _ => self.global.len(),
+                    };
+                    let index = value + type2::bias(count);
+                    if index < 0 || index as usize >= count {
+                        raise!("found no subroutine ({value})");
+                    }
+                    let callee = match operator {
+                        CallSubr => Routine::Local(dictionary_id, index as usize),
+                        _ => Routine::Global(index as usize),
+                    };
+                    // A routine reached from glyphs with different local subroutines might
+                    // call different ones with the same operand.
+                    let calls = self.calls.entry(routine).or_default();
+                    if *calls.entry(start).or_insert((end, callee)) != (end, callee) {
+                        return Ok(Flow::Unsupported);
+                    }
+                    if depth >= MAXIMUM_DEPTH {
+                        raise!("found too deeply nested subroutines");
+                    }
+                    match self.follow(callee, dictionary_id, state, depth + 1)? {
+                        Flow::Return => {}
+                        flow => return Ok(flow),
+                    }
+                }
+                Return => return Ok(Flow::Return),
+                EndChar => return Ok(Flow::EndChar),
+                RMoveTo | HMoveTo | VMoveTo | RLineTo | HLineTo | VLineTo | RRCurveTo
+                | HHCurveTo | VVCurveTo | HVCurveTo | VHCurveTo | RCurveLine | RLineCurve
+                | Flex | Flex1 | HFlex | HFlex1 => state.stack.clear(),
+                _ => return Ok(Flow::Unsupported),
+            }
+        }
     }
 }
 
@@ -149,6 +279,31 @@ fn character_set(string_ids: &[StringID]) -> CharacterSet {
             }
         }
         CharacterSet::Format2(character_set::Format2 { format: 2, ranges })
+    }
+}
+
+// Return the font dictionaries of the glyphs.
+fn dictionary_ids(value: &character_id_keyed::encoding::Record, count: usize) -> Vec<u8> {
+    match value {
+        character_id_keyed::encoding::Record::Format0(value) => value.dictionary_ids.clone(),
+        character_id_keyed::encoding::Record::Format3(value) => {
+            let mut values = vec![0; count];
+            for (index, range) in value.ranges.iter().enumerate() {
+                let end = value
+                    .ranges
+                    .get(index + 1)
+                    .map(|range| range.first_glyph_id)
+                    .unwrap_or(value.glyph_count) as usize;
+                for value in values
+                    .iter_mut()
+                    .take(end.min(count))
+                    .skip(range.first_glyph_id as usize)
+                {
+                    *value = range.dictionary_id;
+                }
+            }
+            values
+        }
     }
 }
 
@@ -221,6 +376,134 @@ fn prune_strings(table: &mut Table) -> Result<()> {
     Ok(())
 }
 
+// Keep only the global and local subroutines that the character strings call, directly or not,
+// renumbered in their order, and rewrite the calls accordingly.
+fn prune_subroutines(table: &mut Table) -> Result<()> {
+    let count = table.character_strings[0].data.len();
+    let (dictionary_ids, locals) = match &table.records[0] {
+        Record::CharacterIDKeyed(record) => (
+            dictionary_ids(&record.encoding, count),
+            record
+                .dictionaries
+                .iter()
+                .map(|dictionary| &dictionary.subroutines.0.data[..])
+                .collect::<Vec<_>>(),
+        ),
+        Record::CharacterNameKeyed(record) => {
+            (vec![0; count], vec![&record.subroutines.0.data[..]])
+        }
+    };
+    let mut routines = Routines {
+        character_strings: &table.character_strings[0].0.data,
+        global: &table.subroutines.0.data,
+        locals,
+        calls: BTreeMap::new(),
+    };
+    for (glyph_id, dictionary_id) in dictionary_ids.iter().copied().enumerate() {
+        if dictionary_id as usize >= routines.locals.len() {
+            raise!("found a reference to a font dictionary that does not exist");
+        }
+        let flow = routines.follow(
+            Routine::CharacterString(glyph_id),
+            dictionary_id as usize,
+            &mut State::default(),
+            0,
+        )?;
+        if let Flow::Unsupported = flow {
+            return Ok(());
+        }
+    }
+
+    let calls = routines.calls;
+    let kept = calls
+        .values()
+        .flat_map(|calls| calls.values().map(|(_, routine)| *routine))
+        .collect::<BTreeSet<_>>();
+    let mut numbers = BTreeMap::new();
+    let mut global_count = 0;
+    let mut local_counts = vec![0; routines.locals.len()];
+    for routine in kept.iter().copied() {
+        let count = match routine {
+            Routine::Global(_) => &mut global_count,
+            Routine::Local(dictionary_id, _) => &mut local_counts[dictionary_id],
+            Routine::CharacterString(_) => unreachable!(),
+        };
+        numbers.insert(routine, *count as i32);
+        *count += 1;
+    }
+    let operand = |routine: &Routine| {
+        let count = match routine {
+            Routine::Local(dictionary_id, _) => local_counts[*dictionary_id],
+            _ => global_count,
+        };
+        numbers[routine] - type2::bias(count)
+    };
+    let rewrite = |routine: Routine, code: &mut Vec<u8>| -> Result<()> {
+        let Some(calls) = calls.get(&routine) else {
+            return Ok(());
+        };
+        let mut data = Vec::with_capacity(code.len());
+        let mut position = 0;
+        for (start, (end, callee)) in calls.iter() {
+            data.extend_from_slice(&code[position..*start]);
+            type2::number::write(&mut data, operand(callee))?;
+            position = *end;
+        }
+        data.extend_from_slice(&code[position..]);
+        *code = data;
+        Ok(())
+    };
+
+    for (glyph_id, code) in table.character_strings[0].0.data.iter_mut().enumerate() {
+        rewrite(Routine::CharacterString(glyph_id), code)?;
+    }
+    let prune = |index: &mut crate::compact1::index::Index,
+                 routine: &dyn Fn(usize) -> Routine|
+     -> Result<()> {
+        let data = std::mem::take(&mut index.data);
+        index.data = data
+            .into_iter()
+            .enumerate()
+            .filter(|(index, _)| kept.contains(&routine(*index)))
+            .map(|(index, mut code)| {
+                rewrite(routine(index), &mut code)?;
+                Ok(code)
+            })
+            .collect::<Result<_>>()?;
+        index.object_count = index.data.len() as u16;
+        index.offsets = vec![];
+        Ok(())
+    };
+    prune(&mut table.subroutines.0, &Routine::Global)?;
+    let prune_local = |dictionary_id: usize,
+                       operations: &mut Operations,
+                       subroutines: &mut crate::compact1::index::Subroutines|
+     -> Result<()> {
+        prune(&mut subroutines.0, &|index| {
+            Routine::Local(dictionary_id, index)
+        })?;
+        if subroutines.0.data.is_empty() {
+            operations.remove(Operator::Subrs);
+        }
+        Ok(())
+    };
+    match &mut table.records[0] {
+        Record::CharacterIDKeyed(record) => {
+            for (dictionary_id, dictionary) in record.dictionaries.iter_mut().enumerate() {
+                prune_local(
+                    dictionary_id,
+                    &mut dictionary.operations,
+                    &mut dictionary.subroutines,
+                )?;
+            }
+        }
+        Record::CharacterNameKeyed(record) => {
+            prune_local(0, &mut record.operations, &mut record.subroutines)?;
+        }
+    }
+    Ok(())
+}
+
 // Remap the glyph-to-dictionary encoding, in format 3, or in format 0 if it is smaller, and keep
 // only the font dictionaries that the glyphs kept refer to, together with their private
 // dictionaries and local subroutines, renumbered in their order. The identifiers that no glyph is
@@ -231,27 +514,7 @@ fn remap_dictionaries(
     original_count: usize,
     count: usize,
 ) -> Result<()> {
-    let dictionary_ids = match &record.encoding {
-        character_id_keyed::encoding::Record::Format0(value) => value.dictionary_ids.clone(),
-        character_id_keyed::encoding::Record::Format3(value) => {
-            let mut values = vec![0; original_count];
-            for (index, range) in value.ranges.iter().enumerate() {
-                let end = value
-                    .ranges
-                    .get(index + 1)
-                    .map(|range| range.first_glyph_id)
-                    .unwrap_or(value.glyph_count) as usize;
-                for value in values
-                    .iter_mut()
-                    .take(end.min(original_count))
-                    .skip(range.first_glyph_id as usize)
-                {
-                    *value = range.dictionary_id;
-                }
-            }
-            values
-        }
-    };
+    let dictionary_ids = dictionary_ids(&record.encoding, original_count);
     let mut values = vec![None; count];
     for (glyph_id, other_glyph_id) in pairs.iter().copied() {
         match dictionary_ids.get(glyph_id as usize) {

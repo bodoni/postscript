@@ -211,6 +211,7 @@ mod remap {
                     describe(&set, &set.operations[0]),
                 );
                 assert!(other.strings.data.len() <= set.strings.data.len());
+                assert!(other.subroutines.data.len() <= set.subroutines.data.len());
                 let string_ids = (string_ids(&set, count), string_ids(&other, other_count));
                 let dictionaries = (dictionaries(&set), dictionaries(&other));
                 let dictionary_ids = (
@@ -226,8 +227,8 @@ mod remap {
                     match original {
                         Some(original) => {
                             assert_eq!(
-                                other.character_strings[0].data[glyph_id],
-                                set.character_strings[0].data[original],
+                                program(&other, glyph_id, dictionary_ids.1[glyph_id]),
+                                program(&set, original, dictionary_ids.0[original]),
                             );
                             assert_eq!(
                                 name(&other, string_ids.1[glyph_id]),
@@ -306,7 +307,7 @@ mod remap {
             .collect()
     }
 
-    // Describe the font dictionaries with their private dictionaries and local subroutines.
+    // Describe the font dictionaries with their private dictionaries.
     fn dictionaries(set: &FontSet) -> Vec<String> {
         let Record::CharacterIDKeyed(record) = &set.records[0] else {
             return vec![String::new()];
@@ -317,10 +318,9 @@ mod remap {
             .zip(record.dictionaries.iter())
             .map(|(operations, dictionary)| {
                 format!(
-                    "{:?} {:?} {:?}",
+                    "{:?} {:?}",
                     describe(set, operations),
                     describe(set, &dictionary.operations),
-                    bytes(&dictionary.subroutines),
                 )
             })
             .collect()
@@ -355,6 +355,27 @@ mod remap {
             Record::CharacterIDKeyed(_) => value.to_string(),
             _ => ok!(set.strings.get(value)),
         }
+    }
+
+    // Execute the character string of a glyph, and return the operations and the width.
+    fn program(
+        set: &FontSet,
+        glyph_id: usize,
+        dictionary_id: u8,
+    ) -> (Vec<postscript::type2::Operation>, Option<f32>) {
+        let local = match &set.records[0] {
+            Record::CharacterIDKeyed(record) => {
+                &record.dictionaries[dictionary_id as usize].subroutines
+            }
+            Record::CharacterNameKeyed(record) => &record.subroutines,
+        };
+        let code = &set.character_strings[0][glyph_id];
+        let mut program = postscript::type2::Program::new(code, &set.subroutines, local);
+        let mut operations = vec![];
+        while let Some(operation) = ok!(program.next()) {
+            operations.push(operation);
+        }
+        (operations, program.width())
     }
 
     // Return the string identifiers of the glyphs.
