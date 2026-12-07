@@ -167,7 +167,7 @@ mod remap {
 
     use postscript::compact1::font_set::Record;
     use postscript::compact1::font_set::character_id_keyed::encoding;
-    use postscript::compact1::{CharacterSet, FontSet, GlyphID, StringID};
+    use postscript::compact1::{CharacterSet, FontSet, GlyphID, Operations, Operator, StringID};
     use postscript::tape::{Read, Write};
 
     use crate::support::{Fixture, setup_font_set};
@@ -205,6 +205,12 @@ mod remap {
                     assert_eq!(used, (0..record.dictionaries.len() as u8).collect());
                     assert_eq!(record.operations.len(), record.dictionaries.len());
                 }
+                // The strings stay the same, and fewer remain.
+                assert_eq!(
+                    describe(&other, &other.operations[0]),
+                    describe(&set, &set.operations[0]),
+                );
+                assert!(other.strings.data.len() <= set.strings.data.len());
                 let string_ids = (string_ids(&set, count), string_ids(&other, other_count));
                 let dictionaries = (dictionaries(&set), dictionaries(&other));
                 let dictionary_ids = (
@@ -223,7 +229,10 @@ mod remap {
                                 other.character_strings[0].data[glyph_id],
                                 set.character_strings[0].data[original],
                             );
-                            assert_eq!(string_ids.1[glyph_id], string_ids.0[original]);
+                            assert_eq!(
+                                name(&other, string_ids.1[glyph_id]),
+                                name(&set, string_ids.0[original]),
+                            );
                             assert_eq!(
                                 dictionaries.1[dictionary_ids.1[glyph_id] as usize],
                                 dictionaries.0[dictionary_ids.0[original] as usize],
@@ -254,20 +263,53 @@ mod remap {
         cursor.into_inner()
     }
 
-    // Describe the font dictionaries with their private dictionaries and local subroutines, leaving
-    // out the offsets.
-    fn dictionaries(set: &FontSet) -> Vec<String> {
-        use postscript::compact1::Operator;
+    // Describe the operations, leaving out the offsets and resolving the string identifiers.
+    fn describe(set: &FontSet, operations: &Operations) -> Vec<String> {
+        operations
+            .iter()
+            .filter(|(operator, _)| {
+                !matches!(
+                    operator,
+                    Operator::CharSet
+                        | Operator::CharStrings
+                        | Operator::Encoding
+                        | Operator::FDArray
+                        | Operator::FDSelect
+                        | Operator::Private
+                        | Operator::Subrs,
+                )
+            })
+            .map(|(operator, operands)| {
+                let count = match operator {
+                    Operator::ROS => 2,
+                    Operator::Version
+                    | Operator::Notice
+                    | Operator::Copyright
+                    | Operator::FullName
+                    | Operator::FamilyName
+                    | Operator::Weight
+                    | Operator::PostScript
+                    | Operator::BaseFontName
+                    | Operator::FontName => 1,
+                    _ => 0,
+                };
+                let operands = operands
+                    .iter()
+                    .enumerate()
+                    .map(|(index, operand)| match index < count {
+                        true => ok!(set.strings.get(ok!((*operand).try_into()))),
+                        _ => format!("{operand:?}"),
+                    })
+                    .collect::<Vec<_>>();
+                format!("{operator:?} {operands:?}")
+            })
+            .collect()
+    }
 
+    // Describe the font dictionaries with their private dictionaries and local subroutines.
+    fn dictionaries(set: &FontSet) -> Vec<String> {
         let Record::CharacterIDKeyed(record) = &set.records[0] else {
             return vec![String::new()];
-        };
-        let without = |operations: &postscript::compact1::Operations, operator| {
-            operations
-                .iter()
-                .filter(|(other, _)| *other != operator)
-                .map(|(operator, operands)| format!("{operator:?} {operands:?}"))
-                .collect::<Vec<_>>()
         };
         record
             .operations
@@ -276,8 +318,8 @@ mod remap {
             .map(|(operations, dictionary)| {
                 format!(
                     "{:?} {:?} {:?}",
-                    without(operations, Operator::Private),
-                    without(&dictionary.operations, Operator::Subrs),
+                    describe(set, operations),
+                    describe(set, &dictionary.operations),
                     bytes(&dictionary.subroutines),
                 )
             })
@@ -304,6 +346,14 @@ mod remap {
                 }
                 values
             }
+        }
+    }
+
+    // Return the name of a glyph given its string identifier, or the character identifier itself.
+    fn name(set: &FontSet, value: StringID) -> String {
+        match &set.records[0] {
+            Record::CharacterIDKeyed(_) => value.to_string(),
+            _ => ok!(set.strings.get(value)),
         }
     }
 

@@ -1,6 +1,6 @@
 use crate::compact1::StringID;
 
-const NUMBER_OF_STANDARD_STRINGS: usize = 391;
+pub(crate) const STANDARD_STRING_COUNT: usize = 391;
 
 index! {
     /// A string index.
@@ -11,12 +11,12 @@ impl Strings {
     /// Return the string corresponding to a string identifier.
     pub fn get(&self, string_id: StringID) -> Option<String> {
         match string_id as usize {
-            i if i < NUMBER_OF_STANDARD_STRINGS => {
+            i if i < STANDARD_STRING_COUNT => {
                 get_standard_string(string_id).map(|string| string.to_string())
             }
             i => self
                 .0
-                .get(i - NUMBER_OF_STANDARD_STRINGS)
+                .get(i - STANDARD_STRING_COUNT)
                 .map(|chunk| String::from_utf8_lossy(chunk).into_owned()),
         }
     }
@@ -421,13 +421,13 @@ fn get_standard_string(string_id: StringID) -> Option<&'static str> {
 
 #[cfg(test)]
 mod tests {
-    use super::NUMBER_OF_STANDARD_STRINGS;
+    use super::STANDARD_STRING_COUNT;
     use super::get_standard_string;
     use crate::compact1::StringID;
 
     #[test]
     fn number_of_standard_strings() {
-        assert!(get_standard_string(NUMBER_OF_STANDARD_STRINGS as StringID - 1).is_some());
-        assert!(get_standard_string(NUMBER_OF_STANDARD_STRINGS as StringID).is_none());
+        assert!(get_standard_string(STANDARD_STRING_COUNT as StringID - 1).is_some());
+        assert!(get_standard_string(STANDARD_STRING_COUNT as StringID).is_none());
     }
 }

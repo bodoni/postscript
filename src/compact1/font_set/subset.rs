@@ -5,10 +5,26 @@ use crate::compact1::character_set::{self, range};
 use crate::compact1::encoding;
 use crate::compact1::font_set::character_id_keyed;
 use crate::compact1::font_set::{Record, Table};
-use crate::compact1::{CharacterSet, Encoding, GlyphID, StringID};
+use crate::compact1::index::STANDARD_STRING_COUNT;
+use crate::compact1::{CharacterSet, Encoding, GlyphID, Number, Operations, Operator, StringID};
 
 // The character string drawing nothing.
 const ENDCHAR: u8 = 14;
+
+// The operators of the top and font dictionaries whose operands are string identifiers, which are
+// the first two in the case of ROS and the only one otherwise.
+const STRING_OPERATORS: [Operator; 10] = [
+    Operator::Version,
+    Operator::Notice,
+    Operator::Copyright,
+    Operator::FullName,
+    Operator::FamilyName,
+    Operator::Weight,
+    Operator::PostScript,
+    Operator::BaseFontName,
+    Operator::ROS,
+    Operator::FontName,
+];
 
 impl Table {
     /// Remap glyphs given pairs of original and new identifiers, which are to increase together,
@@ -19,8 +35,9 @@ impl Table {
     /// identifiers that no glyph is mapped to get an empty character string, the string identifier
     /// zero, and the first font dictionary kept. Custom encodings are remapped likewise unless the
     /// identifiers are kept. The font dictionaries that no glyph kept refers to are dropped
-    /// together with their private dictionaries and local subroutines. The global subroutines and
-    /// the strings stay as they are. Only font sets with a single font are supported.
+    /// together with their private dictionaries and local subroutines. The strings that nothing
+    /// refers to anymore are dropped, and the rest are renumbered in their order. The global
+    /// subroutines stay as they are. Only font sets with a single font are supported.
     pub fn remap<T: IntoIterator<Item = (GlyphID, GlyphID)>>(&mut self, pairs: T) -> Result<bool> {
         let mut pairs = pairs.into_iter().collect::<Vec<_>>();
         pairs.sort();
@@ -78,6 +95,7 @@ impl Table {
         if let Record::CharacterIDKeyed(record) = &mut self.records[0] {
             remap_dictionaries(record, &pairs, original_count, count)?;
         }
+        prune_strings(self)?;
         Ok(count > 0)
     }
 }
@@ -142,6 +160,65 @@ fn keep<T>(values: Vec<T>, indices: &BTreeSet<u8>) -> Vec<T> {
         .filter(|(index, _)| indices.contains(&(*index as u8)))
         .map(|(_, value)| value)
         .collect()
+}
+
+// Keep only the custom strings referred to, renumbered in their order.
+fn prune_strings(table: &mut Table) -> Result<()> {
+    // The character sets of fonts keyed by character identifiers hold those identifiers, and the
+    // predefined ones refer to standard strings only.
+    let mut glyph_string_ids = match (&table.records[0], &table.character_sets[0]) {
+        (
+            Record::CharacterNameKeyed(_),
+            CharacterSet::Format0(_) | CharacterSet::Format1(_) | CharacterSet::Format2(_),
+        ) => {
+            let count = table.character_strings[0].data.len();
+            Some(string_ids(&table.character_sets[0], count)?)
+        }
+        _ => None,
+    };
+    let mut kept = BTreeSet::new();
+    visit_string_ids(
+        table,
+        glyph_string_ids.as_deref_mut().unwrap_or_default(),
+        &mut |value| {
+            kept.insert(*value);
+        },
+    )?;
+    let kept = kept
+        .into_iter()
+        .filter(|value| *value as usize >= STANDARD_STRING_COUNT)
+        .collect::<Vec<_>>();
+    let index = &mut table.strings.0;
+    if let Some(value) = kept.last()
+        && *value as usize >= STANDARD_STRING_COUNT + index.data.len()
+    {
+        raise!("found a reference to a string that does not exist ({value})");
+    }
+    let numbers = kept
+        .iter()
+        .copied()
+        .zip(STANDARD_STRING_COUNT as StringID..)
+        .collect::<BTreeMap<_, _>>();
+    let mut data = std::mem::take(&mut index.data);
+    index.data = kept
+        .iter()
+        .map(|value| std::mem::take(&mut data[*value as usize - STANDARD_STRING_COUNT]))
+        .collect();
+    index.object_count = index.data.len() as u16;
+    index.offsets = vec![];
+    visit_string_ids(
+        table,
+        glyph_string_ids.as_deref_mut().unwrap_or_default(),
+        &mut |value| {
+            if let Some(other) = numbers.get(value) {
+                *value = *other;
+            }
+        },
+    )?;
+    if let Some(values) = glyph_string_ids {
+        table.character_sets[0] = character_set(&values);
+    }
+    Ok(())
 }
 
 // Remap the glyph-to-dictionary encoding, in format 3, or in format 0 if it is smaller, and keep
@@ -284,6 +361,55 @@ fn string_ids(value: &CharacterSet, count: usize) -> Result<Vec<StringID>> {
     }
     values.resize(count, 0);
     Ok(values)
+}
+
+// Visit the string identifiers of the operations.
+fn visit_operations(
+    operations: &mut Operations,
+    function: &mut dyn FnMut(&mut StringID),
+) -> Result<()> {
+    for operator in STRING_OPERATORS {
+        if !operations.contains_key(&operator) {
+            continue;
+        }
+        let mut operands = operations.get(operator).unwrap_or_default().to_vec();
+        let count = if operator == Operator::ROS { 2 } else { 1 };
+        for operand in operands.iter_mut().take(count) {
+            let mut value: StringID = (*operand).try_into()?;
+            function(&mut value);
+            *operand = Number::Integer(value as i32);
+        }
+        operations.insert(operator, operands);
+    }
+    Ok(())
+}
+
+// Visit the string identifiers of the glyphs given, the dictionaries, and the encoding.
+fn visit_string_ids(
+    table: &mut Table,
+    glyph_string_ids: &mut [StringID],
+    function: &mut dyn FnMut(&mut StringID),
+) -> Result<()> {
+    glyph_string_ids.iter_mut().for_each(&mut *function);
+    for operations in table.operations.iter_mut() {
+        visit_operations(operations, function)?;
+    }
+    if let Record::CharacterIDKeyed(record) = &mut table.records[0] {
+        function(&mut record.registry);
+        function(&mut record.ordering);
+        for operations in record.operations.iter_mut() {
+            visit_operations(operations, function)?;
+        }
+    }
+    let supplements = match &mut table.encodings[0] {
+        Encoding::Format0(value) => &mut value.supplements,
+        Encoding::Format1(value) => &mut value.supplements,
+        _ => return Ok(()),
+    };
+    for supplement in supplements.iter_mut() {
+        function(&mut supplement.string_id);
+    }
+    Ok(())
 }
 
 #[cfg(test)]

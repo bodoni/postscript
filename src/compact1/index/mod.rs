@@ -140,3 +140,5 @@ pub use dictionaries::Dictionaries;
 pub use names::Names;
 pub use strings::Strings;
 pub use subroutines::Subroutines;
+
+pub(crate) use strings::STANDARD_STRING_COUNT;
