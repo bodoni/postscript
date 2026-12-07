@@ -74,7 +74,7 @@ operator! {
         0x02 => FullName [], // FullName
         0x03 => FamilyName [], // FamilyName
         0x04 => Weight [], // Weight
-        0x05 => FontBBox [ // FontBBox
+        0x05 => FontBoundingBox [ // FontBBox
             Number::Integer(0),
             Number::Integer(0),
             Number::Integer(0),
@@ -84,22 +84,22 @@ operator! {
         0x07 => OtherBlues [], // OtherBlues
         0x08 => FamilyBlues [], // FamilyBlues
         0x09 => FamilyOtherBlues [], // FamilyOtherBlues
-        0x0a => StdHW [], // StdHW
-        0x0b => StdVW [], // StdVW
+        0x0a => StandardHorizontalWidth [], // StdHW
+        0x0b => StandardVerticalWidth [], // StdVW
         // 0x0c => Escape, // escape
         0x0d => UniqueID [], // UniqueID
-        0x0e => XUID [], // XUID
-        0x0f => CharSet [Number::Integer(0)], // charset
+        0x0e => ExtendedUniqueID [], // XUID
+        0x0f => CharacterSet [Number::Integer(0)], // charset
         0x10 => Encoding [Number::Integer(0)], // Encoding
-        0x11 => CharStrings [], // CharStrings
+        0x11 => CharacterStrings [], // CharStrings
         0x12 => Private [], // Private
-        0x13 => Subrs [], // Subrs
+        0x13 => Subroutines [], // Subrs
         0x14 => DefaultWidthX [Number::Integer(0)], // defaultWidthX
         0x15 => NominalWidthX [Number::Integer(0)], // nominalWidthX
         // 0x16..=0x1b => Reserved,
-        // 0x1c => ShortInt, // shortint
-        // 0x1d => LongInt, // longint
-        // 0x1e => BCD, // BCD
+        // 0x1c => ShortInteger, // shortint
+        // 0x1d => LongInteger, // longint
+        // 0x1e => BinaryCodedDecimal, // BCD
         // 0x1f => Reserved,
         // 0x20..=0xf6 => <numbers>,
         // 0xf7..=0xfe => <numbers>,
@@ -110,7 +110,7 @@ operator! {
         0x0c03 => UnderlinePosition [Number::Integer(-100)], // UnderlinePosition
         0x0c04 => UnderlineThickness [Number::Integer(50)], // UnderlineThickness
         0x0c05 => PaintType [Number::Integer(0)], // PaintType
-        0x0c06 => CharStringType [Number::Integer(2)], // CharstringType
+        0x0c06 => CharacterStringType [Number::Integer(2)], // CharstringType
         0x0c07 => FontMatrix [ // FontMatrix
             Number::Real(0.001),
             Number::Real(0.0),
@@ -123,8 +123,8 @@ operator! {
         0x0c09 => BlueScale [Number::Real(0.039625)], // BlueScale
         0x0c0a => BlueShift [Number::Integer(7)], // BlueShift
         0x0c0b => BlueFuzz [Number::Integer(1)], // BlueFuzz
-        0x0c0c => StemSnapH [], // StemSnapH
-        0x0c0d => StemSnapV [], // StemSnapV
+        0x0c0c => StemSnapHorizontal [], // StemSnapH
+        0x0c0d => StemSnapVertical [], // StemSnapV
         0x0c0e => ForceBold [Number::Integer(false as i32)], // ForceBold
         // 0x0c0f..=0x0c10 => Reserved,
         0x0c11 => LanguageGroup [Number::Integer(0)], // LanguageGroup
@@ -135,14 +135,14 @@ operator! {
         0x0c16 => BaseFontName [], // BaseFontName
         0x0c17 => BaseFontBlend [], // BaseFontBlend
         // 0x0c18..=0x0c1d => Reserved,
-        0x0c1e => ROS [], // ROS
-        0x0c1f => CIDFontVersion [Number::Integer(0)], // CIDFontVersion
-        0x0c20 => CIDFontRevision [Number::Integer(0)], // CIDFontRevision
-        0x0c21 => CIDFontType [Number::Integer(0)], // CIDFontType
-        0x0c22 => CIDCount [Number::Integer(8720)], // CIDCount
-        0x0c23 => UIDBase [], // UIDBase
-        0x0c24 => FDArray [], // FDArray
-        0x0c25 => FDSelect [], // FDSelect
+        0x0c1e => RegistryOrderingSupplement [], // ROS
+        0x0c1f => CharacterIDFontVersion [Number::Integer(0)], // CIDFontVersion
+        0x0c20 => CharacterIDFontRevision [Number::Integer(0)], // CIDFontRevision
+        0x0c21 => CharacterIDFontType [Number::Integer(0)], // CIDFontType
+        0x0c22 => CharacterIDCount [Number::Integer(8720)], // CIDCount
+        0x0c23 => UniqueIDBase [], // UIDBase
+        0x0c24 => FontDictionaryArray [], // FDArray
+        0x0c25 => FontDictionarySelect [], // FDSelect
         0x0c26 => FontName [], // FontName
         // 0x0c27..=0x0cff => Reserved,
     }

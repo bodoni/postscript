@@ -88,10 +88,10 @@ impl crate::value::Read for Table {
         for (i, operations) in operations.iter().enumerate() {
             character_strings.push(tape.jump_take_given(
                 position,
-                get!(@single operations, CharStrings),
-                get!(@single operations, CharStringType),
+                get!(@single operations, CharacterStrings),
+                get!(@single operations, CharacterStringType),
             )?);
-            character_sets.push(match get!(@single operations, CharSet) {
+            character_sets.push(match get!(@single operations, CharacterSet) {
                 0 => CharacterSet::ISOAdobe,
                 1 => CharacterSet::Expert,
                 2 => CharacterSet::ExpertSubset,
@@ -186,19 +186,25 @@ impl crate::value::Write for Table {
         let top_overrides = |offsets: &Offsets| -> Vec<(Operator, Vec<Operand>)> {
             let mut overrides = vec![];
             if !character_set.is_empty() {
-                overrides.push((Operator::CharSet, vec![offsets.character_set.into()]));
+                overrides.push((Operator::CharacterSet, vec![offsets.character_set.into()]));
             }
             if !encoding.is_empty() {
                 overrides.push((Operator::Encoding, vec![offsets.encoding.into()]));
             }
             overrides.push((
-                Operator::CharStrings,
+                Operator::CharacterStrings,
                 vec![offsets.character_strings.into()],
             ));
             match &self.records[0] {
                 Record::CharacterIDKeyed(_) => {
-                    overrides.push((Operator::FDSelect, vec![offsets.dictionary_encoding.into()]));
-                    overrides.push((Operator::FDArray, vec![offsets.dictionaries.into()]));
+                    overrides.push((
+                        Operator::FontDictionarySelect,
+                        vec![offsets.dictionary_encoding.into()],
+                    ));
+                    overrides.push((
+                        Operator::FontDictionaryArray,
+                        vec![offsets.dictionaries.into()],
+                    ));
                 }
                 Record::CharacterNameKeyed(_) => {
                     overrides.push((
@@ -301,7 +307,7 @@ impl crate::walue::Read<(u64, &Operations, &CharacterStrings)> for Record {
         tape: &mut T,
         (position, operations, character_strings): (u64, &Operations, &CharacterStrings),
     ) -> Result<Self> {
-        if operations.contains_key(&Operator::ROS) {
+        if operations.contains_key(&Operator::RegistryOrderingSupplement) {
             Ok(Record::CharacterIDKeyed(tape.take_given((
                 position,
                 operations,
@@ -317,7 +323,7 @@ impl crate::walue::Read<(u64, &Operations, &CharacterStrings)> for Record {
 
 // Return whether the private dictionary refers to the local subroutines.
 fn referred(operations: &Operations, subroutines: &Subroutines) -> bool {
-    operations.contains_key(&Operator::Subrs) || !subroutines.is_empty()
+    operations.contains_key(&Operator::Subroutines) || !subroutines.is_empty()
 }
 
 fn serialize(operations: &Operations, subroutines: &Subroutines) -> Result<Vec<u8>> {
@@ -325,9 +331,9 @@ fn serialize(operations: &Operations, subroutines: &Subroutines) -> Result<Vec<u
 
     if referred(operations, subroutines) {
         let size = operations
-            .to_bytes(&[(Operator::Subrs, vec![0.into()])][..])?
+            .to_bytes(&[(Operator::Subroutines, vec![0.into()])][..])?
             .len();
-        operations.to_bytes(&[(Operator::Subrs, vec![(size as i32).into()])][..])
+        operations.to_bytes(&[(Operator::Subroutines, vec![(size as i32).into()])][..])
     } else {
         crate::value::Write::to_bytes(operations)
     }

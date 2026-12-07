@@ -25,13 +25,13 @@ impl crate::walue::Read<(u64, &Operations, &CharacterStrings)> for Record {
         tape: &mut T,
         (position, top_operations, character_strings): (u64, &Operations, &CharacterStrings),
     ) -> Result<Self> {
-        let operands = match top_operations.get(Operator::ROS) {
+        let operands = match top_operations.get(Operator::RegistryOrderingSupplement) {
             Some(operands) if operands.len() == 3 => operands,
             _ => raise!("found a malformed character-ID-keyed record"),
         };
-        let offset = get!(@single top_operations, FDSelect);
+        let offset = get!(@single top_operations, FontDictionarySelect);
         let encoding = tape.jump_take_given(position, offset, character_strings)?;
-        let offset = get!(@single top_operations, FDArray);
+        let offset = get!(@single top_operations, FontDictionaryArray);
         let operations: Dictionaries = tape.jump_take(position, offset)?;
         let operations: Vec<_> = (&operations).try_into()?;
         let mut dictionaries = vec![];

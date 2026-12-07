@@ -138,25 +138,27 @@ impl<'l> Program<'l> {
 
         match operator {
             // Path-construction operators
-            RMoveTo => clear!([equal(2)]),
-            HMoveTo | VMoveTo => clear!([equal(1)]),
-            RLineTo => clear!([modulo(2)]),
-            HLineTo | VLineTo => clear!([equal(1), maybe_modulo(2)], [modulo(2)]),
-            RRCurveTo => clear!([modulo(6)]),
-            HHCurveTo | VVCurveTo => clear!([maybe_equal(1), modulo(4)]),
-            HVCurveTo | VHCurveTo => clear!(
+            RelativeMoveTo => clear!([equal(2)]),
+            HorizontalMoveTo | VerticalMoveTo => clear!([equal(1)]),
+            RelativeLineTo => clear!([modulo(2)]),
+            HorizontalLineTo | VerticalLineTo => clear!([equal(1), maybe_modulo(2)], [modulo(2)]),
+            RelativeRelativeCurveTo => clear!([modulo(6)]),
+            HorizontalHorizontalCurveTo | VerticalVerticalCurveTo => {
+                clear!([maybe_equal(1), modulo(4)])
+            }
+            HorizontalVerticalCurveTo | VerticalHorizontalCurveTo => clear!(
                 [equal(4), maybe_modulo(8), maybe_equal(1)],
                 [modulo(8), maybe_equal(1)]
             ),
-            RCurveLine => clear!([modulo(6), equal(2)]),
-            RLineCurve => clear!([modulo(2), equal(6)]),
+            RelativeCurveLine => clear!([modulo(6), equal(2)]),
+            RelativeLineCurve => clear!([modulo(2), equal(6)]),
             Flex => clear!([equal(13)]),
             Flex1 => clear!([equal(11)]),
-            HFlex => clear!([equal(7)]),
-            HFlex1 => clear!([equal(9)]),
+            HorizontalFlex => clear!([equal(7)]),
+            HorizontalFlex1 => clear!([equal(9)]),
 
             // Terminal operator
-            EndChar => {
+            EndCharacter => {
                 while let Some(caller) = self.routine.caller.take() {
                     if !self.routine.done()? {
                         raise!("found trailing data after the end operator");
@@ -171,34 +173,34 @@ impl<'l> Program<'l> {
             }
 
             // Hint operators
-            HStem | VStem | HStemHM | VStemHM => {
+            HorizontalStem | VerticalStem | HorizontalStemHintMask | VerticalStemHintMask => {
                 self.stems += self.stack.len() >> 1;
                 clear!([equal(2), maybe_modulo(2)]);
             }
-            HintMask | CntrMask => {
+            HintMask | CounterMask => {
                 self.stems += self.stack.len() >> 1;
                 let _: Vec<u8> = self.routine.take_given((self.stems + 7) >> 3)?;
                 clear!([equal(0)]);
             }
 
             // Arithmetic operators
-            Abs => push!(pop!().abs()),
+            Absolute => push!(pop!().abs()),
             Add => push!(pop!() + pop!()),
-            Sub => {
+            Subtract => {
                 let (right, left) = (pop!(), pop!());
                 push!(left - right);
             }
-            Div => {
+            Divide => {
                 let (right, left) = (pop!(), pop!());
                 push!(left / right);
             }
-            Neg => push!(-pop!()),
+            Negate => push!(-pop!()),
             // Random =>
-            Mul => push!(pop!() * pop!()),
-            Sqrt => push!(pop!().sqrt()),
+            Multiply => push!(pop!() * pop!()),
+            SquareRoot => push!(pop!().sqrt()),
             #[allow(dropping_copy_types)]
             Drop => std::mem::drop(pop!()),
-            Exch => {
+            Exchange => {
                 let (right, left) = (pop!(), pop!());
                 push!(right);
                 push!(left);
@@ -232,7 +234,7 @@ impl<'l> Program<'l> {
                     }
                 }
             }
-            Dup => push!(read!(0)),
+            Duplicate => push!(read!(0)),
 
             // Storage operators
             // Put =>
@@ -248,7 +250,7 @@ impl<'l> Program<'l> {
                 push!(left || right, bool);
             }
             Not => push!(!pop!(bool), bool),
-            Eq => {
+            Equal => {
                 let (right, left) = (pop!(), pop!());
                 push!(left == right, bool);
             }
@@ -258,10 +260,10 @@ impl<'l> Program<'l> {
             }
 
             // Subroutine operators
-            CallSubr | CallGSubr => {
+            CallSubroutine | CallGlobalSubroutine => {
                 let address = pop!(i32);
                 let mut routine = {
-                    let subroutines = if operator == CallSubr {
+                    let subroutines = if operator == CallSubroutine {
                         &self.local
                     } else {
                         &self.global

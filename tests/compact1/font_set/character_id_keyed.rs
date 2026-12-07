@@ -41,7 +41,7 @@ fn read() {
         record
             .dictionaries
             .iter()
-            .filter(|record| record.operations.get(Operator::Subrs).is_some())
+            .filter(|record| record.operations.get(Operator::Subroutines).is_some())
             .count(),
         14,
     );
@@ -56,18 +56,18 @@ fn read() {
     let operations = operations!(
         BlueValues: [-13, 13, 544, 13, 178, 12],
         OtherBlues: [-250, 21],
-        StdHW: [78],
-        StdVW: [85],
-        StemSnapH: [78, 33],
-        StemSnapV: [85, 10],
+        StandardHorizontalWidth: [78],
+        StandardVerticalWidth: [85],
+        StemSnapHorizontal: [78, 33],
+        StemSnapVertical: [85, 10],
         DefaultWidthX: [1000],
-        Subrs: [32],
+        Subroutines: [32],
     );
     assert_eq!(record.dictionaries[0].operations, operations);
     let operations = operations!(
         BlueValues: [-250, 0, 1350, 0],
-        StdHW: [78],
-        StdVW: [61],
+        StandardHorizontalWidth: [78],
+        StandardVerticalWidth: [61],
         LanguageGroup: [1],
         DefaultWidthX: [500],
     );
@@ -85,7 +85,7 @@ fn write() {
     let set = setup_font_set(Fixture::NotoSansJP);
     let mut file = setup(Fixture::NotoSansJP);
     let position = ok!(file.position());
-    ok!(file.jump(position + offset(&set, Operator::FDSelect)));
+    ok!(file.jump(position + offset(&set, Operator::FontDictionarySelect)));
     check(&mut file, |tape| {
         ok!(tape.take_given::<encoding::Record, _>(&set.character_strings[0]))
     });

@@ -65,7 +65,7 @@ fn write() {
         );
 
         // The character strings are expected to be last.
-        let offset = match ok!(other.operations[0].get(Operator::CharStrings)) {
+        let offset = match ok!(other.operations[0].get(Operator::CharacterStrings)) {
             [postscript::compact1::Number::Integer(offset)] => *offset as usize,
             _ => unreachable!(),
         };
@@ -104,7 +104,7 @@ fn write() {
                     _ => unreachable!(),
                 };
                 let mut end = start + size;
-                if private.contains_key(&Operator::Subrs) {
+                if private.contains_key(&Operator::Subroutines) {
                     end += bytes(subroutines).len();
                 }
                 (start, end)
@@ -128,13 +128,13 @@ fn strip(
 
     // Exclude offsets, which are expected to change when written.
     const OFFSETS: [Operator; 7] = [
-        Operator::CharSet,
+        Operator::CharacterSet,
         Operator::Encoding,
-        Operator::CharStrings,
+        Operator::CharacterStrings,
         Operator::Private,
-        Operator::FDArray,
-        Operator::FDSelect,
-        Operator::Subrs,
+        Operator::FontDictionaryArray,
+        Operator::FontDictionarySelect,
+        Operator::Subroutines,
     ];
     operations
         .iter()

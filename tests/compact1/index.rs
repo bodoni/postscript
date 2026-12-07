@@ -87,7 +87,7 @@ fn write() {
         check(&mut file, |tape| ok!(tape.take::<Strings>()).0);
         check(&mut file, |tape| ok!(tape.take::<Subroutines>()).0);
         let operations = ok!(Dictionaries(dictionaries).get(0));
-        let offset = match ok!(operations.get(Operator::CharStrings)) {
+        let offset = match ok!(operations.get(Operator::CharacterStrings)) {
             [postscript::compact1::Number::Integer(offset)] => *offset as u64,
             _ => unreachable!(),
         };

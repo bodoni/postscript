@@ -29,7 +29,7 @@ fn write() {
         let glyph_count = set.character_strings[0].object_count as usize;
         let mut file = setup(fixture);
         let position = ok!(file.position());
-        ok!(file.jump(position + offset(&set, Operator::CharSet)));
+        ok!(file.jump(position + offset(&set, Operator::CharacterSet)));
         check(&mut file, |tape| {
             ok!(tape.take_given::<CharacterSet, _>(glyph_count))
         });

@@ -115,18 +115,18 @@ fn describe(set: &FontSet, operations: &Operations) -> Vec<String> {
         .filter(|(operator, _)| {
             !matches!(
                 operator,
-                Operator::CharSet
-                    | Operator::CharStrings
+                Operator::CharacterSet
+                    | Operator::CharacterStrings
                     | Operator::Encoding
-                    | Operator::FDArray
-                    | Operator::FDSelect
+                    | Operator::FontDictionaryArray
+                    | Operator::FontDictionarySelect
                     | Operator::Private
-                    | Operator::Subrs,
+                    | Operator::Subroutines,
             )
         })
         .map(|(operator, operands)| {
             let count = match operator {
-                Operator::ROS => 2,
+                Operator::RegistryOrderingSupplement => 2,
                 Operator::Version
                 | Operator::Notice
                 | Operator::Copyright

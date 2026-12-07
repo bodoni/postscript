@@ -14,13 +14,13 @@ fn read() {
         FamilyOtherBlues: [-249, 10],
         BlueScale: [0.0375],
         BlueFuzz: [0],
-        StdHW: [41],
-        StdVW: [85],
-        StemSnapH: [41, 15],
-        StemSnapV: [85, 10],
+        StandardHorizontalWidth: [41],
+        StandardVerticalWidth: [85],
+        StemSnapHorizontal: [41, 15],
+        StemSnapVertical: [85, 10],
         DefaultWidthX: [370],
         NominalWidthX: [604],
-        Subrs: [65],
+        Subroutines: [65],
     );
     match &tables[0] {
         Record::CharacterNameKeyed(record) => {

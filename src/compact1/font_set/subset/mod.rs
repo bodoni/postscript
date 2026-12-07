@@ -28,7 +28,7 @@ const STRING_OPERATORS: [Operator; 10] = [
     Operator::Weight,
     Operator::PostScript,
     Operator::BaseFontName,
-    Operator::ROS,
+    Operator::RegistryOrderingSupplement,
     Operator::FontName,
 ];
 
@@ -44,7 +44,7 @@ struct Routines<'l> {
 }
 
 enum Flow {
-    EndChar,
+    EndCharacter,
     Return,
     Unsupported,
 }
@@ -182,16 +182,16 @@ impl Routines<'_> {
                 type2::Operator::from_code(tape.take::<u8>()? as u16)?
             };
             match operator {
-                HStem | VStem | HStemHM | VStemHM => {
+                HorizontalStem | VerticalStem | HorizontalStemHintMask | VerticalStemHintMask => {
                     state.stems += state.stack.len() >> 1;
                     state.stack.clear();
                 }
-                HintMask | CntrMask => {
+                HintMask | CounterMask => {
                     state.stems += state.stack.len() >> 1;
                     state.stack.clear();
                     let _: Vec<u8> = tape.take_given((state.stems + 7) >> 3)?;
                 }
-                CallSubr | CallGSubr => {
+                CallSubroutine | CallGlobalSubroutine => {
                     let Some(Some((other, start, end, value))) = state.stack.pop() else {
                         return Ok(Flow::Unsupported);
                     };
@@ -199,7 +199,7 @@ impl Routines<'_> {
                         return Ok(Flow::Unsupported);
                     }
                     let count = match operator {
-                        CallSubr => self.locals[dictionary_id].len(),
+                        CallSubroutine => self.locals[dictionary_id].len(),
                         _ => self.global.len(),
                     };
                     let index = value + type2::bias(count);
@@ -207,7 +207,7 @@ impl Routines<'_> {
                         raise!("found no subroutine ({value})");
                     }
                     let callee = match operator {
-                        CallSubr => Routine::Local(dictionary_id, index as usize),
+                        CallSubroutine => Routine::Local(dictionary_id, index as usize),
                         _ => Routine::Global(index as usize),
                     };
                     // A routine reached from glyphs with different local subroutines can call
@@ -225,17 +225,31 @@ impl Routines<'_> {
                     }
                 }
                 Return => return Ok(Flow::Return),
-                EndChar => {
+                EndCharacter => {
                     // The seac form: an optional width, two offsets, and the codes of two
                     // glyphs in the standard encoding.
                     if let 4 | 5 = state.stack.len() {
                         raise!("found an accented character composed with endchar (seac)");
                     }
-                    return Ok(Flow::EndChar);
+                    return Ok(Flow::EndCharacter);
                 }
-                RMoveTo | HMoveTo | VMoveTo | RLineTo | HLineTo | VLineTo | RRCurveTo
-                | HHCurveTo | VVCurveTo | HVCurveTo | VHCurveTo | RCurveLine | RLineCurve
-                | Flex | Flex1 | HFlex | HFlex1 => state.stack.clear(),
+                RelativeMoveTo
+                | HorizontalMoveTo
+                | VerticalMoveTo
+                | RelativeLineTo
+                | HorizontalLineTo
+                | VerticalLineTo
+                | RelativeRelativeCurveTo
+                | HorizontalHorizontalCurveTo
+                | VerticalVerticalCurveTo
+                | HorizontalVerticalCurveTo
+                | VerticalHorizontalCurveTo
+                | RelativeCurveLine
+                | RelativeLineCurve
+                | Flex
+                | Flex1
+                | HorizontalFlex
+                | HorizontalFlex1 => state.stack.clear(),
                 _ => return Ok(Flow::Unsupported),
             }
         }
@@ -500,7 +514,7 @@ fn prune_subroutines(table: &mut Table) -> Result<()> {
             Routine::Local(dictionary_id, index)
         })?;
         if subroutines.0.data.is_empty() {
-            operations.remove(Operator::Subrs);
+            operations.remove(Operator::Subroutines);
         }
         Ok(())
     };
@@ -652,7 +666,11 @@ fn visit_operations(
             continue;
         }
         let mut operands = operations.get(operator).unwrap_or_default().to_vec();
-        let count = if operator == Operator::ROS { 2 } else { 1 };
+        let count = if operator == Operator::RegistryOrderingSupplement {
+            2
+        } else {
+            1
+        };
         for operand in operands.iter_mut().take(count) {
             let mut value: StringID = (*operand).try_into()?;
             function(&mut value);

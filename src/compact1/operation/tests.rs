@@ -28,7 +28,7 @@ fn write_given() {
 
     let overrides = [
         (Operator::Version, vec![Number::Integer(2000)]),
-        (Operator::CharStrings, vec![Number::Integer(-1)]),
+        (Operator::CharacterStrings, vec![Number::Integer(-1)]),
     ];
     let mut tape = Cursor::new(vec![]);
     ok!(expected().write(&mut tape, &overrides));
@@ -46,7 +46,7 @@ fn expected() -> Operations {
     [
         (Operator::Version, vec![Number::Integer(0)]),
         (
-            Operator::ROS,
+            Operator::RegistryOrderingSupplement,
             vec![Number::Integer(0), Number::Integer(1), Number::Integer(2)],
         ),
     ]

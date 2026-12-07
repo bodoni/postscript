@@ -16,19 +16,19 @@ mod noto_sans_jp {
         let table: Vec<_> = ok!((&ok!(tape.take::<Dictionaries>())).try_into());
         assert_eq!(table.len(), 1);
         let operations = operations!(
-            ROS: [394, 395, 0],
+            RegistryOrderingSupplement: [394, 395, 0],
             Notice: [391],
             FullName: [392],
             FamilyName: [393],
             Weight: [388],
             UnderlinePosition: [-150],
-            FontBBox: [-1002, -1048, 2928, 1808],
-            CIDFontVersion: [2.002],
-            CIDCount: [65529],
-            CharSet: [7068],
-            CharStrings: [43287],
-            FDSelect: [42687],
-            FDArray: [43013],
+            FontBoundingBox: [-1002, -1048, 2928, 1808],
+            CharacterIDFontVersion: [2.002],
+            CharacterIDCount: [65529],
+            CharacterSet: [7068],
+            CharacterStrings: [43287],
+            FontDictionarySelect: [42687],
+            FontDictionaryArray: [43013],
         );
         assert_eq!(table[0], operations);
         assert_eq!(
@@ -55,9 +55,9 @@ mod source_serif_pro {
             FullName: [712],
             FamilyName: [712],
             Weight: [388],
-            FontBBox: [-178, -335, 1138, 918],
-            CharSet: [8340],
-            CharStrings: [8917],
+            FontBoundingBox: [-178, -335, 1138, 918],
+            CharacterSet: [8340],
+            CharacterStrings: [8917],
             Private: [65, 33671],
         );
         assert_eq!(table[0], operations);
@@ -103,12 +103,12 @@ fn write_given() {
     // deviate: NotoSansJP encodes string identifiers in three bytes and reals with trailing
     // digits, and SourceSerifPro encodes some offsets in three bytes.
     const OFFSETS: [Operator; 6] = [
-        Operator::CharSet,
+        Operator::CharacterSet,
         Operator::Encoding,
-        Operator::CharStrings,
+        Operator::CharacterStrings,
         Operator::Private,
-        Operator::FDArray,
-        Operator::FDSelect,
+        Operator::FontDictionaryArray,
+        Operator::FontDictionarySelect,
     ];
     for fixture in [Fixture::Hirakatana] {
         let mut file = setup(fixture);
