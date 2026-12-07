@@ -1,4 +1,4 @@
-//! Parser of PostScript fonts.
+//! Builder and parser of PostScript fonts.
 
 #[macro_use(dereference, raise, table)]
 extern crate bytewise;
