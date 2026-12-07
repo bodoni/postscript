@@ -74,8 +74,9 @@ impl Table {
     ///
     /// The font dictionaries, strings, and subroutines that nothing refers to anymore are dropped,
     /// and the rest are renumbered in order with the calls rewritten. The subroutines stay as they
-    /// are if a character string uses arithmetic, storage, or conditional operators or calls a
-    /// subroutine with an operand that the calling routine does not push itself.
+    /// are if a character string uses arithmetic, storage, or conditional operators, if it calls a
+    /// subroutine with an operand that the calling routine does not push itself, or if a global
+    /// subroutine calls local ones on behalf of glyphs with different font dictionaries.
     ///
     /// Accented characters composed with `endchar` (`seac`) and font sets with more than one font
     /// are not supported.
