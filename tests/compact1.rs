@@ -197,7 +197,16 @@ mod remap {
 
                 let other_count = pairs.last().unwrap().1 as usize + 1;
                 assert_eq!(other.character_strings[0].data.len(), other_count);
+                // Only the font dictionaries the glyphs kept refer to remain.
+                if let Record::CharacterIDKeyed(record) = &other.records[0] {
+                    let used = dictionary_ids(&other, other_count)
+                        .into_iter()
+                        .collect::<std::collections::BTreeSet<_>>();
+                    assert_eq!(used, (0..record.dictionaries.len() as u8).collect());
+                    assert_eq!(record.operations.len(), record.dictionaries.len());
+                }
                 let string_ids = (string_ids(&set, count), string_ids(&other, other_count));
+                let dictionaries = (dictionaries(&set), dictionaries(&other));
                 let dictionary_ids = (
                     dictionary_ids(&set, count),
                     dictionary_ids(&other, other_count),
@@ -215,7 +224,10 @@ mod remap {
                                 set.character_strings[0].data[original],
                             );
                             assert_eq!(string_ids.1[glyph_id], string_ids.0[original]);
-                            assert_eq!(dictionary_ids.1[glyph_id], dictionary_ids.0[original]);
+                            assert_eq!(
+                                dictionaries.1[dictionary_ids.1[glyph_id] as usize],
+                                dictionaries.0[dictionary_ids.0[original] as usize],
+                            );
                         }
                         _ => {
                             assert_eq!(other.character_strings[0].data[glyph_id], [14]);
@@ -240,6 +252,36 @@ mod remap {
         let mut cursor = Cursor::new(vec![]);
         ok!(cursor.give(value));
         cursor.into_inner()
+    }
+
+    // Describe the font dictionaries with their private dictionaries and local subroutines, leaving
+    // out the offsets.
+    fn dictionaries(set: &FontSet) -> Vec<String> {
+        use postscript::compact1::Operator;
+
+        let Record::CharacterIDKeyed(record) = &set.records[0] else {
+            return vec![String::new()];
+        };
+        let without = |operations: &postscript::compact1::Operations, operator| {
+            operations
+                .iter()
+                .filter(|(other, _)| *other != operator)
+                .map(|(operator, operands)| format!("{operator:?} {operands:?}"))
+                .collect::<Vec<_>>()
+        };
+        record
+            .operations
+            .iter()
+            .zip(record.dictionaries.iter())
+            .map(|(operations, dictionary)| {
+                format!(
+                    "{:?} {:?} {:?}",
+                    without(operations, Operator::Private),
+                    without(&dictionary.operations, Operator::Subrs),
+                    bytes(&dictionary.subroutines),
+                )
+            })
+            .collect()
     }
 
     // Return the font dictionaries of the glyphs, which are zero for fonts not keyed by character

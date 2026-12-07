@@ -1,3 +1,5 @@
+use std::collections::{BTreeMap, BTreeSet};
+
 use crate::Result;
 use crate::compact1::character_set::{self, range};
 use crate::compact1::encoding;
@@ -15,9 +17,10 @@ impl Table {
     /// Glyphs absent from the pairs are dropped. Each glyph kept takes its character string, its
     /// entry in the character set, and its font dictionary to its new identifier, and the
     /// identifiers that no glyph is mapped to get an empty character string, the string identifier
-    /// zero, and the font dictionary zero. Custom encodings are remapped likewise unless the
-    /// identifiers are kept. The subroutines, the strings, and the dictionaries stay as they are.
-    /// Only font sets with a single font are supported.
+    /// zero, and the first font dictionary kept. Custom encodings are remapped likewise unless the
+    /// identifiers are kept. The font dictionaries that no glyph kept refers to are dropped
+    /// together with their private dictionaries and local subroutines. The global subroutines and
+    /// the strings stay as they are. Only font sets with a single font are supported.
     pub fn remap<T: IntoIterator<Item = (GlyphID, GlyphID)>>(&mut self, pairs: T) -> Result<bool> {
         let mut pairs = pairs.into_iter().collect::<Vec<_>>();
         pairs.sort();
@@ -73,7 +76,7 @@ impl Table {
             self.encodings[0] = remap_encoding(&self.encodings[0], &pairs)?;
         }
         if let Record::CharacterIDKeyed(record) = &mut self.records[0] {
-            record.encoding = remap_selection(record, &pairs, original_count, count)?;
+            remap_dictionaries(record, &pairs, original_count, count)?;
         }
         Ok(count > 0)
     }
@@ -131,6 +134,94 @@ fn character_set(string_ids: &[StringID]) -> CharacterSet {
     }
 }
 
+// Keep the values at the given indices.
+fn keep<T>(values: Vec<T>, indices: &BTreeSet<u8>) -> Vec<T> {
+    values
+        .into_iter()
+        .enumerate()
+        .filter(|(index, _)| indices.contains(&(*index as u8)))
+        .map(|(_, value)| value)
+        .collect()
+}
+
+// Remap the glyph-to-dictionary encoding, in format 3, or in format 0 if it is smaller, and keep
+// only the font dictionaries that the glyphs kept refer to, together with their private
+// dictionaries and local subroutines, renumbered in their order. The identifiers that no glyph is
+// mapped to refer to the first dictionary kept.
+fn remap_dictionaries(
+    record: &mut character_id_keyed::Record,
+    pairs: &[(GlyphID, GlyphID)],
+    original_count: usize,
+    count: usize,
+) -> Result<()> {
+    let dictionary_ids = match &record.encoding {
+        character_id_keyed::encoding::Record::Format0(value) => value.dictionary_ids.clone(),
+        character_id_keyed::encoding::Record::Format3(value) => {
+            let mut values = vec![0; original_count];
+            for (index, range) in value.ranges.iter().enumerate() {
+                let end = value
+                    .ranges
+                    .get(index + 1)
+                    .map(|range| range.first_glyph_id)
+                    .unwrap_or(value.glyph_count) as usize;
+                for value in values
+                    .iter_mut()
+                    .take(end.min(original_count))
+                    .skip(range.first_glyph_id as usize)
+                {
+                    *value = range.dictionary_id;
+                }
+            }
+            values
+        }
+    };
+    let mut values = vec![None; count];
+    for (glyph_id, other_glyph_id) in pairs.iter().copied() {
+        match dictionary_ids.get(glyph_id as usize) {
+            Some(value) => values[other_glyph_id as usize] = Some(*value),
+            _ => raise!("found no font dictionary to remap ({glyph_id})"),
+        }
+    }
+    let kept = values.iter().flatten().copied().collect::<BTreeSet<_>>();
+    if kept
+        .iter()
+        .any(|index| *index as usize >= record.dictionaries.len())
+    {
+        raise!("found a reference to a font dictionary that does not exist");
+    }
+    let numbers = kept.iter().copied().zip(0u8..).collect::<BTreeMap<_, _>>();
+    let values = values
+        .into_iter()
+        .map(|value| value.map(|value| numbers[&value]).unwrap_or(0))
+        .collect::<Vec<_>>();
+    record.operations = keep(std::mem::take(&mut record.operations), &kept);
+    record.dictionaries = keep(std::mem::take(&mut record.dictionaries), &kept);
+
+    let mut ranges: Vec<character_id_keyed::range::Record> = vec![];
+    for (glyph_id, dictionary_id) in values.iter().copied().enumerate() {
+        if ranges.last().map(|range| range.dictionary_id) != Some(dictionary_id) {
+            ranges.push(character_id_keyed::range::Record {
+                first_glyph_id: glyph_id as GlyphID,
+                dictionary_id,
+            });
+        }
+    }
+    record.encoding = if 3 * ranges.len() + 4 <= values.len() {
+        character_id_keyed::encoding::Record::Format3(character_id_keyed::encoding::Format3 {
+            format: 3,
+            range_count: ranges.len() as u16,
+            ranges,
+            glyph_count: count as u16,
+        })
+    } else {
+        character_id_keyed::encoding::Record::Format0(character_id_keyed::encoding::Format0 {
+            format: 0,
+            dictionary_ids: values,
+        })
+    };
+    Ok(())
+}
+
 // Return the codes of the glyphs of a custom encoding remapped, which stays as it is otherwise.
 fn remap_encoding(value: &Encoding, pairs: &[(GlyphID, GlyphID)]) -> Result<Encoding> {
     // The codes are given to the glyphs starting from glyph one in order.
@@ -165,65 +256,6 @@ fn remap_encoding(value: &Encoding, pairs: &[(GlyphID, GlyphID)]) -> Result<Enco
         codes: values,
         supplements: supplements.clone(),
     }))
-}
-
-// Return the glyph-to-dictionary encoding remapped, in format 3, or in format 0 if it is smaller.
-fn remap_selection(
-    record: &character_id_keyed::Record,
-    pairs: &[(GlyphID, GlyphID)],
-    original_count: usize,
-    count: usize,
-) -> Result<character_id_keyed::encoding::Record> {
-    let dictionary_ids = match &record.encoding {
-        character_id_keyed::encoding::Record::Format0(value) => value.dictionary_ids.clone(),
-        character_id_keyed::encoding::Record::Format3(value) => {
-            let mut values = vec![0; original_count];
-            for (index, range) in value.ranges.iter().enumerate() {
-                let end = value
-                    .ranges
-                    .get(index + 1)
-                    .map(|range| range.first_glyph_id)
-                    .unwrap_or(value.glyph_count) as usize;
-                for value in values
-                    .iter_mut()
-                    .take(end.min(original_count))
-                    .skip(range.first_glyph_id as usize)
-                {
-                    *value = range.dictionary_id;
-                }
-            }
-            values
-        }
-    };
-    let mut values = vec![0; count];
-    for (glyph_id, other_glyph_id) in pairs.iter().copied() {
-        match dictionary_ids.get(glyph_id as usize) {
-            Some(value) => values[other_glyph_id as usize] = *value,
-            _ => raise!("found no font dictionary to remap ({glyph_id})"),
-        }
-    }
-    let mut ranges: Vec<character_id_keyed::range::Record> = vec![];
-    for (glyph_id, dictionary_id) in values.iter().copied().enumerate() {
-        if ranges.last().map(|range| range.dictionary_id) != Some(dictionary_id) {
-            ranges.push(character_id_keyed::range::Record {
-                first_glyph_id: glyph_id as GlyphID,
-                dictionary_id,
-            });
-        }
-    }
-    Ok(if 3 * ranges.len() + 4 <= values.len() {
-        character_id_keyed::encoding::Record::Format3(character_id_keyed::encoding::Format3 {
-            format: 3,
-            range_count: ranges.len() as u16,
-            ranges,
-            glyph_count: count as u16,
-        })
-    } else {
-        character_id_keyed::encoding::Record::Format0(character_id_keyed::encoding::Format0 {
-            format: 0,
-            dictionary_ids: values,
-        })
-    })
 }
 
 // Return the string identifiers of the glyphs of a character set.
