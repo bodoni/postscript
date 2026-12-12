@@ -1,6 +1,6 @@
 use crate::compact1::StringID;
 
-pub(crate) const STANDARD_STRING_COUNT: usize = 391;
+pub const STANDARD_STRING_COUNT: usize = 391;
 
 index! {
     /// A string index.
