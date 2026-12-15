@@ -1,5 +1,5 @@
 use super::{Calls, character_set, remap_encoding};
-use crate::compact1::font_set::routine::{Flow, Routine, Routines};
+use crate::compact1::font_set::routine::{Routine, Routines};
 use crate::compact1::{CharacterSet, Encoding, encoding};
 
 macro_rules! ok(($result:expr) => ($result.unwrap()));
@@ -32,7 +32,7 @@ fn calls() {
     let locals = vec![vec![vec![RETURN]]];
     let mut calls = Calls::default();
     let flow = follow(&mut calls, character_string, global, locals, 0);
-    assert_eq!(ok!(flow), Flow::EndCharacter);
+    assert!(ok!(flow));
     assert_eq!(calls.0.len(), 2);
     assert_eq!(calls.0[&glyph][&0], (1, Routine::Global(0)));
     assert_eq!(calls.0[&Routine::Global(0)][&0], (1, Routine::Local(0, 0)));
@@ -41,17 +41,20 @@ fn calls() {
     let character_string = vec![FIRST + 1, FIRST, CALL_LOCAL, END];
     let locals = vec![vec![vec![CALL_LOCAL, RETURN], vec![RETURN]]];
     let flow = follow(&mut Calls::default(), character_string, vec![], locals, 0);
-    assert_eq!(ok!(flow), Flow::Unsupported);
+    assert!(!ok!(flow));
+
+    // The operand of the call is computed by addition.
+    let character_string = vec![FIRST, 139, 0x0c, 0x0a, CALL_LOCAL, END];
+    let locals = vec![vec![vec![RETURN]]];
+    let flow = follow(&mut Calls::default(), character_string, vec![], locals, 0);
+    assert!(!ok!(flow));
 
     // The global subroutine calls a local one, which depends on the font dictionary.
     let character_string = vec![FIRST, CALL_GLOBAL, END];
     let global = vec![vec![FIRST, CALL_LOCAL, RETURN]];
     let locals = vec![vec![vec![RETURN]], vec![vec![RETURN]]];
     let mut calls = Calls::default();
-    for (dictionary_id, expected) in [Flow::EndCharacter, Flow::Unsupported]
-        .into_iter()
-        .enumerate()
-    {
+    for (dictionary_id, expected) in [true, false].into_iter().enumerate() {
         let flow = follow(
             &mut calls,
             character_string.clone(),

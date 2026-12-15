@@ -3,38 +3,15 @@
 #[cfg(test)]
 mod tests;
 
-use std::io::Cursor;
-
 use crate::Result;
 use crate::compact1::font_set::{Record, Table, character_id_keyed};
-use crate::tape::Read;
-use crate::type2;
-
-// The deepest nesting of subroutine calls allowed by the specification.
-const MAXIMUM_DEPTH: usize = 10;
+use crate::type2::{self, Program, Trace};
 
 // Routines to follow, with the local subroutines of each font dictionary.
 pub struct Routines<'l> {
     pub character_strings: &'l [Vec<u8>],
     pub global: &'l [Vec<u8>],
     pub locals: Vec<&'l [Vec<u8>]>,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Flow {
-    EndCharacter,
-    Return,
-    Unsupported,
-}
-
-// An integer operand given by the routine pushing it, its start and end there, and the token
-// that the visitor gave for it.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct Operand {
-    pub routine: Routine,
-    pub start: usize,
-    pub end: usize,
-    pub token: usize,
 }
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -44,16 +21,20 @@ pub enum Routine {
     Local(usize, usize),
 }
 
-// An observer of what is found when following a routine.
+// An observer of what is found when following a character string.
 pub trait Visitor {
-    // Take note of a subroutine call given the calling routine, the operand telling the
-    // subroutine, and the routine called, and tell if it can be handled.
-    fn call(&mut self, caller: Routine, operand: &Operand, callee: Routine) -> Result<bool>;
+    // Take note of a subroutine call given the calling routine, the start and the end of the
+    // operand there, if it comes right before the call, and the routine called, and tell if
+    // the call can be handled.
+    fn call(
+        &mut self,
+        caller: Routine,
+        operand: Option<(usize, usize)>,
+        callee: Routine,
+    ) -> Result<bool>;
 
-    // Take note of an operand given its code, and return a token to keep with it.
-    fn operand(&mut self, _: &[u8]) -> usize {
-        0
-    }
+    // Take note of an operand given its code.
+    fn operand(&mut self, _: &[u8]) {}
 
     // Take note of an operator other than a subroutine call or a return given the number of
     // operands at hand and its code, including any data following it.
@@ -62,11 +43,15 @@ pub trait Visitor {
     }
 }
 
-#[derive(Default)]
-struct State {
-    // The operands with their values, if integers.
-    stack: Vec<Option<(Operand, i32)>>,
-    stems: usize,
+// A go-between telling a visitor what a program executes.
+struct Tracer<'l, T> {
+    visitor: &'l mut T,
+    dictionary_id: usize,
+    // The routines being executed, the last one being the one at hand.
+    routines: Vec<Routine>,
+    // The start and the end of the last operand, if nothing has come after it.
+    operand: Option<(usize, usize)>,
+    supported: bool,
 }
 
 impl<'l> Routines<'l> {
@@ -104,127 +89,77 @@ impl<'l> Routines<'l> {
         ))
     }
 
-    // Follow a character string as executed given the font dictionary of its glyph.
+    // Follow a character string as executed given the font dictionary of its glyph, and
+    // return whether it could be followed to its end.
     pub fn follow<T: Visitor>(
         &self,
         glyph_id: usize,
         dictionary_id: usize,
         visitor: &mut T,
-    ) -> Result<Flow> {
-        self.follow_routine(
-            Routine::CharacterString(glyph_id),
-            dictionary_id,
-            &mut State::default(),
-            0,
+    ) -> Result<bool> {
+        let tracer = Tracer {
             visitor,
-        )
+            dictionary_id,
+            routines: vec![Routine::CharacterString(glyph_id)],
+            operand: None,
+            supported: true,
+        };
+        let mut program = Program::with_trace(
+            &self.character_strings[glyph_id],
+            self.global,
+            self.locals[dictionary_id],
+            tracer,
+        );
+        while program.next()?.is_some() {}
+        Ok(program.trace().supported)
+    }
+}
+
+impl<T: Visitor> Trace for Tracer<'_, T> {
+    fn call(&mut self, local: bool, index: usize, _: usize) -> Result<bool> {
+        let caller = match self.routines.last() {
+            Some(routine) => *routine,
+            _ => raise!("found a subroutine call without a caller"),
+        };
+        let callee = if local {
+            Routine::Local(self.dictionary_id, index)
+        } else {
+            Routine::Global(index)
+        };
+        self.supported = self.visitor.call(caller, self.operand.take(), callee)?;
+        self.routines.push(callee);
+        Ok(self.supported)
     }
 
-    fn follow_routine<T: Visitor>(
-        &self,
-        routine: Routine,
-        dictionary_id: usize,
-        state: &mut State,
-        depth: usize,
-        visitor: &mut T,
-    ) -> Result<Flow> {
+    fn leave(&mut self) {
+        self.routines.pop();
+        self.operand = None;
+    }
+
+    fn operand(&mut self, code: &[u8], start: usize, end: usize) {
+        self.operand = Some((start, end));
+        self.visitor.operand(&code[start..end]);
+    }
+
+    fn operator(
+        &mut self,
+        operator: type2::Operator,
+        operands: usize,
+        code: &[u8],
+        start: usize,
+        end: usize,
+    ) -> Result<bool> {
         use type2::Operator::*;
 
-        let code: &[u8] = match routine {
-            Routine::CharacterString(index) => &self.character_strings[index],
-            Routine::Global(index) => &self.global[index],
-            Routine::Local(dictionary_id, index) => &self.locals[dictionary_id][index],
-        };
-        let mut tape = Cursor::new(code);
-        loop {
-            let start = tape.position() as usize;
-            let Some(first) = code.get(start).copied() else {
-                return Ok(Flow::Return);
-            };
-            if let 0x1c | 0x20..=0xff = first {
-                let value = type2::number::read(&mut tape)?;
-                let end = tape.position() as usize;
-                let operand = Operand {
-                    routine,
-                    start,
-                    end,
-                    token: visitor.operand(&code[start..end]),
-                };
-                state
-                    .stack
-                    .push((value.fract() == 0.0).then_some((operand, value as i32)));
-                continue;
-            }
-            let operator = if first == 0x0c {
-                type2::Operator::from_code(tape.take::<u16>()?)?
-            } else {
-                type2::Operator::from_code(tape.take::<u8>()? as u16)?
-            };
-            let operands = state.stack.len();
-            match operator {
-                HorizontalStem | VerticalStem | HorizontalStemHintMask | VerticalStemHintMask => {
-                    state.stems += state.stack.len() >> 1;
-                    state.stack.clear();
-                }
-                HintMask | CounterMask => {
-                    state.stems += state.stack.len() >> 1;
-                    state.stack.clear();
-                    let _: Vec<u8> = tape.take_given((state.stems + 7) >> 3)?;
-                }
-                CallSubroutine | CallGlobalSubroutine => {
-                    let Some(Some((operand, value))) = state.stack.pop() else {
-                        return Ok(Flow::Unsupported);
-                    };
-                    let count = match operator {
-                        CallSubroutine => self.locals[dictionary_id].len(),
-                        _ => self.global.len(),
-                    };
-                    let index = value + type2::bias(count);
-                    if index < 0 || index as usize >= count {
-                        raise!("found no subroutine ({value})");
-                    }
-                    let callee = match operator {
-                        CallSubroutine => Routine::Local(dictionary_id, index as usize),
-                        _ => Routine::Global(index as usize),
-                    };
-                    if !visitor.call(routine, &operand, callee)? {
-                        return Ok(Flow::Unsupported);
-                    }
-                    if depth >= MAXIMUM_DEPTH {
-                        raise!("found too deeply nested subroutines");
-                    }
-                    match self.follow_routine(callee, dictionary_id, state, depth + 1, visitor)? {
-                        Flow::Return => {}
-                        flow => return Ok(flow),
-                    }
-                    continue;
-                }
-                Return => return Ok(Flow::Return),
-                EndCharacter => {}
-                RelativeMoveTo
-                | HorizontalMoveTo
-                | VerticalMoveTo
-                | RelativeLineTo
-                | HorizontalLineTo
-                | VerticalLineTo
-                | RelativeRelativeCurveTo
-                | HorizontalHorizontalCurveTo
-                | VerticalVerticalCurveTo
-                | HorizontalVerticalCurveTo
-                | VerticalHorizontalCurveTo
-                | RelativeCurveLine
-                | RelativeLineCurve
-                | Flex
-                | Flex1
-                | HorizontalFlex
-                | HorizontalFlex1 => state.stack.clear(),
-                _ => return Ok(Flow::Unsupported),
-            }
-            visitor.operator(operator, operands, &code[start..tape.position() as usize])?;
-            if let EndCharacter = operator {
-                return Ok(Flow::EndCharacter);
-            }
+        self.operand = None;
+        // The program cannot execute these.
+        if let Random | Put | Get = operator {
+            self.supported = false;
+            return Ok(false);
         }
+        self.visitor
+            .operator(operator, operands, &code[start..end])?;
+        Ok(true)
     }
 }
 

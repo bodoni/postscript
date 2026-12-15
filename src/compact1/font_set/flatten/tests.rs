@@ -17,10 +17,13 @@ const FIRST: u8 = 139 - 107;
 
 #[test]
 fn arithmetic() {
-    // The operand of the call is computed by addition.
+    // The operand of the call is computed by addition, and it is dropped instead of the call.
     let character_strings = [vec![FIRST, 139, 0x0c, 0x0a, CALL_LOCAL, END]];
-    let locals = [vec![RETURN]];
-    assert_eq!(run(&character_strings, &[], &[&locals]), None);
+    let locals = [vec![140, 141, LINE, RETURN]];
+    assert_eq!(
+        ok!(run(&character_strings, &[], &[&locals])),
+        [FIRST, 139, 0x0c, 0x0a, 0x0c, 0x12, 140, 141, LINE, END],
+    );
 }
 
 #[test]
@@ -132,6 +135,13 @@ fn return_before_end() {
         ok!(run(&character_strings, &[], &[&locals])),
         [140, 141, LINE, END],
     );
+}
+
+#[test]
+fn storage() {
+    // A value is put into the storage.
+    let character_strings = [vec![139, 139, 0x0c, 0x14, END]];
+    assert_eq!(run(&character_strings, &[], &[&[]]), None);
 }
 
 #[test]

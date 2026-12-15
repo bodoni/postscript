@@ -8,6 +8,20 @@ use super::subset::{dictionary_ids, program};
 use crate::support::{Fixture, bytes, setup_font_set};
 
 #[test]
+fn arithmetic() {
+    // Glyph one computes the operand of a call by addition.
+    let mut set = setup_font_set(Fixture::SourceSerifPro);
+    set.character_strings[0].0.data[1] = vec![0x8b, 0x8b, 0x0c, 0x0a, 0x0a, 0x0e];
+    let mut other = set.clone();
+    assert!(ok!(other.flatten()));
+    assert_eq!(program(&other, 1, 0), program(&set, 1, 0));
+    // The subroutines stay as they are when remapping.
+    let count = set.subroutines.data.len();
+    assert!(ok!(set.remap([(0, 0), (1, 1)])));
+    assert_eq!(set.subroutines.data.len(), count);
+}
+
+#[test]
 fn flatten() {
     for fixture in [
         Fixture::Hirakatana,
@@ -103,9 +117,9 @@ fn seac() {
 
 #[test]
 fn unsupported() {
-    // Glyph one computes the operand of a call by addition.
+    // Glyph one puts a value into the storage.
     let mut set = setup_font_set(Fixture::SourceSerifPro);
-    set.character_strings[0].0.data[1] = vec![0x8b, 0x8b, 0x0c, 0x0a, 0x0a, 0x0e];
+    set.character_strings[0].0.data[1] = vec![0x8b, 0x8b, 0x0c, 0x14, 0x0e];
     let data = bytes(&set);
     assert!(!ok!(set.flatten()));
     assert_eq!(bytes(&set), data);

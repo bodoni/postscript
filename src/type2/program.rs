@@ -4,17 +4,46 @@ use crate::Result;
 use crate::tape::Read;
 use crate::type2::{Operand, Operation, Operator, number};
 
+// The deepest nesting of subroutine calls allowed by the specification.
+const MAXIMUM_DEPTH: usize = 10;
+
 /// A character-string program.
-pub struct Program<'l> {
+pub struct Program<'l, T = ()> {
     routine: Routine<'l>,
     global: &'l [Vec<u8>],
     local: &'l [Vec<u8>],
     stack: Vec<Operand>,
     stems: usize,
     width: Option<Operand>,
+    depth: usize,
+    trace: T,
+}
+
+// An observer of the code of a program as it is executed. The code is told in the order of
+// execution by the code of the routine at hand and positions there. The outcomes tell whether
+// to go on; the program ends quietly otherwise.
+pub trait Trace {
+    // Take note of a subroutine call given whether it is local, the index of the subroutine,
+    // and the position of the operator.
+    fn call(&mut self, _: bool, _: usize, _: usize) -> Result<bool> {
+        Ok(true)
+    }
+
+    // Take note of a return from a subroutine.
+    fn leave(&mut self) {}
+
+    // Take note of an operand given its start and end.
+    fn operand(&mut self, _: &[u8], _: usize, _: usize) {}
+
+    // Take note of an operator other than a subroutine call or a return given the number of
+    // operands at hand and its start and end, including any data following it.
+    fn operator(&mut self, _: Operator, _: usize, _: &[u8], _: usize, _: usize) -> Result<bool> {
+        Ok(true)
+    }
 }
 
 struct Routine<'l> {
+    code: &'l [u8],
     tape: Cursor<&'l [u8]>,
     size: usize,
     caller: Option<Box<Routine<'l>>>,
@@ -24,6 +53,20 @@ impl<'l> Program<'l> {
     /// Create a program.
     #[inline]
     pub fn new(code: &'l [u8], global: &'l [Vec<u8>], local: &'l [Vec<u8>]) -> Self {
+        Self::with_trace(code, global, local, ())
+    }
+}
+
+impl Trace for () {}
+
+impl<'l, T: Trace> Program<'l, T> {
+    #[inline]
+    pub(crate) fn with_trace(
+        code: &'l [u8],
+        global: &'l [Vec<u8>],
+        local: &'l [Vec<u8>],
+        trace: T,
+    ) -> Self {
         Program {
             routine: Routine::new(code),
             global,
@@ -31,7 +74,14 @@ impl<'l> Program<'l> {
             stack: vec![],
             stems: 0,
             width: None,
+            depth: 0,
+            trace,
         }
+    }
+
+    #[inline]
+    pub(crate) fn trace(&self) -> &T {
+        &self.trace
     }
 
     /// Return the next operation.
@@ -39,10 +89,6 @@ impl<'l> Program<'l> {
     #[allow(unused_comparisons, unused_must_use)]
     pub fn next(&mut self) -> Result<Option<Operation>> {
         use crate::type2::Operator::*;
-
-        if self.routine.done()? {
-            return Ok(None);
-        }
 
         macro_rules! pop(
             () => (match self.stack.pop() {
@@ -78,17 +124,45 @@ impl<'l> Program<'l> {
 
         let mut code;
         loop {
+            // A subroutine that ends without returning is taken to return.
+            while self.routine.done() {
+                match self.routine.caller.take() {
+                    Some(caller) => {
+                        self.routine = *caller;
+                        self.depth -= 1;
+                        self.trace.leave();
+                    }
+                    _ => return Ok(None),
+                }
+            }
             code = self.routine.peek::<u8>()?;
             match code {
-                0x1c | 0x20..=0xff => push!(self.routine.take_operand()?),
+                0x1c | 0x20..=0xff => {
+                    let start = self.routine.offset();
+                    let operand = self.routine.take_operand()?;
+                    self.trace
+                        .operand(self.routine.code, start, self.routine.offset());
+                    push!(operand);
+                }
                 _ => break,
             }
         }
+        let start = self.routine.offset();
         let operator = if code == 0x0c {
             Operator::from_code(self.routine.take::<u16>()?)?
         } else {
             Operator::from_code(self.routine.take::<u8>()? as u16)?
         };
+        macro_rules! trace(($operands:expr) => ({
+            let end = self.routine.offset();
+            if !self.trace.operator(operator, $operands, self.routine.code, start, end)? {
+                return Ok(None);
+            }
+        }));
+        match operator {
+            HintMask | CounterMask | CallSubroutine | CallGlobalSubroutine | Return => {}
+            _ => trace!(self.stack.len()),
+        }
 
         macro_rules! clear(
             (@reduce [$min:expr, $left:expr] []) => ({
@@ -160,7 +234,7 @@ impl<'l> Program<'l> {
             // Terminal operator
             EndCharacter => {
                 while let Some(caller) = self.routine.caller.take() {
-                    if !self.routine.done()? {
+                    if !self.routine.done() {
                         raise!("found trailing data after the end operator");
                     }
                     std::mem::replace(&mut self.routine, *caller);
@@ -178,8 +252,10 @@ impl<'l> Program<'l> {
                 clear!([equal(2), maybe_modulo(2)]);
             }
             HintMask | CounterMask => {
-                self.stems += self.stack.len() >> 1;
+                let operands = self.stack.len();
+                self.stems += operands >> 1;
                 let _: Vec<u8> = self.routine.take_given((self.stems + 7) >> 3)?;
+                trace!(operands);
                 clear!([equal(0)]);
             }
 
@@ -262,19 +338,21 @@ impl<'l> Program<'l> {
             // Subroutine operators
             CallSubroutine | CallGlobalSubroutine => {
                 let address = pop!(i32);
-                let mut routine = {
-                    let subroutines = if operator == CallSubroutine {
-                        &self.local
-                    } else {
-                        &self.global
-                    };
-                    let count = subroutines.len();
-                    let i = address + bias(count);
-                    if i < 0 || i as usize >= count {
-                        raise!("found no subroutine");
-                    }
-                    Routine::new(&subroutines[i as usize])
-                };
+                let local = operator == CallSubroutine;
+                let subroutines = if local { self.local } else { self.global };
+                let count = subroutines.len();
+                let i = address + bias(count);
+                if i < 0 || i as usize >= count {
+                    raise!("found no subroutine ({address})");
+                }
+                if self.depth >= MAXIMUM_DEPTH {
+                    raise!("found too deeply nested subroutines");
+                }
+                if !self.trace.call(local, i as usize, start)? {
+                    return Ok(None);
+                }
+                self.depth += 1;
+                let mut routine = Routine::new(&subroutines[i as usize]);
                 std::mem::swap(&mut self.routine, &mut routine);
                 self.routine.caller = Some(Box::new(routine));
             }
@@ -284,6 +362,8 @@ impl<'l> Program<'l> {
                     _ => raise!("found a return operator without a caller"),
                 };
                 std::mem::replace(&mut self.routine, *caller);
+                self.depth -= 1;
+                self.trace.leave();
             }
 
             operator => raise!("found an unknown operator ({operator:?})"),
@@ -302,6 +382,7 @@ impl<'l> Routine<'l> {
     #[inline]
     fn new(code: &'l [u8]) -> Routine<'l> {
         Routine {
+            code,
             tape: Cursor::new(code),
             size: code.len(),
             caller: None,
@@ -309,8 +390,13 @@ impl<'l> Routine<'l> {
     }
 
     #[inline]
-    fn done(&mut self) -> Result<bool> {
-        Ok(Read::position(&mut self.tape)? == self.size as u64)
+    fn done(&self) -> bool {
+        self.offset() == self.size
+    }
+
+    #[inline]
+    fn offset(&self) -> usize {
+        self.tape.position() as usize
     }
 
     #[inline]

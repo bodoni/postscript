@@ -7,9 +7,7 @@ use crate::Result;
 use crate::compact1::character_set::{self, range};
 use crate::compact1::encoding;
 use crate::compact1::font_set::character_id_keyed;
-use crate::compact1::font_set::routine::{
-    Flow, Operand, Routine, Routines, Visitor, dictionary_ids,
-};
+use crate::compact1::font_set::routine::{Routine, Routines, Visitor, dictionary_ids};
 use crate::compact1::font_set::{Record, Table};
 use crate::compact1::index::STANDARD_STRING_COUNT;
 use crate::compact1::{CharacterSet, Encoding, GlyphID, Number, Operations, Operator, StringID};
@@ -49,8 +47,8 @@ impl Table {
     ///
     /// The font dictionaries, strings, and subroutines that nothing refers to anymore are dropped,
     /// and the rest are renumbered in order with the calls rewritten. The subroutines stay as they
-    /// are if a character string uses arithmetic, storage, or conditional operators, if it calls a
-    /// subroutine with an operand that the calling routine does not push itself, or if a global
+    /// are if a character string uses storage operators or random numbers, if it calls a
+    /// subroutine with an operand that does not come right before the call, or if a global
     /// subroutine calls local ones on behalf of glyphs with different font dictionaries.
     ///
     /// Accented characters composed with `endchar` (`seac`) and font sets with more than one font
@@ -119,15 +117,20 @@ impl Table {
 }
 
 impl Visitor for Calls {
-    fn call(&mut self, caller: Routine, operand: &Operand, callee: Routine) -> Result<bool> {
-        // The operand is rewritten where the call is.
-        if operand.routine != caller {
+    fn call(
+        &mut self,
+        caller: Routine,
+        operand: Option<(usize, usize)>,
+        callee: Routine,
+    ) -> Result<bool> {
+        // The operand is rewritten, and hence it has to be where the call is.
+        let Some((start, end)) = operand else {
             return Ok(false);
-        }
+        };
         // A routine reached from glyphs with different local subroutines can call different
         // ones with the same operand.
         let calls = self.0.entry(caller).or_default();
-        Ok(*calls.entry(operand.start).or_insert((operand.end, callee)) == (operand.end, callee))
+        Ok(*calls.entry(start).or_insert((end, callee)) == (end, callee))
     }
 
     fn operator(&mut self, operator: type2::Operator, operands: usize, _: &[u8]) -> Result<()> {
@@ -269,9 +272,7 @@ fn prune_subroutines(table: &mut Table) -> Result<()> {
     // All character strings are followed, even after an unsupported one, so that each is checked.
     let mut supported = true;
     for (glyph_id, dictionary_id) in dictionary_ids.into_iter().enumerate() {
-        if let Flow::Unsupported = routines.follow(glyph_id, dictionary_id, &mut calls)? {
-            supported = false;
-        }
+        supported &= routines.follow(glyph_id, dictionary_id, &mut calls)?;
     }
     if !supported {
         return Ok(());

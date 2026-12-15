@@ -9,4 +9,4 @@ mod program;
 pub use operation::{Operand, Operation, Operations, Operator};
 pub use program::Program;
 
-pub(crate) use program::bias;
+pub(crate) use program::{Trace, bias};
