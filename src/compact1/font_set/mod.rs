@@ -27,6 +27,7 @@ macro_rules! get(
 pub mod character_id_keyed;
 pub mod character_name_keyed;
 
+mod routine;
 mod subset;
 
 use crate::Result;
