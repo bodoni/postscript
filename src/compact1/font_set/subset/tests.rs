@@ -1,7 +1,78 @@
-use super::{character_set, remap_encoding};
+use super::{Calls, character_set, remap_encoding};
+use crate::compact1::font_set::routine::{Flow, Routine, Routines};
 use crate::compact1::{CharacterSet, Encoding, encoding};
 
 macro_rules! ok(($result:expr) => ($result.unwrap()));
+
+#[test]
+fn calls() {
+    const CALL_GLOBAL: u8 = 0x1d;
+    const CALL_LOCAL: u8 = 0x0a;
+    const END: u8 = 0x0e;
+    const RETURN: u8 = 0x0b;
+    // The operand of the first subroutine out of fewer than 1240.
+    const FIRST: u8 = 139 - 107;
+
+    let follow = |calls: &mut Calls,
+                  character_string: Vec<u8>,
+                  global: Vec<Vec<u8>>,
+                  locals: Vec<Vec<Vec<u8>>>,
+                  dictionary_id: usize| {
+        let routines = Routines {
+            character_strings: &[character_string],
+            global: &global,
+            locals: locals.iter().map(|value| &value[..]).collect(),
+        };
+        routines.follow(0, dictionary_id, calls)
+    };
+    let glyph = Routine::CharacterString(0);
+
+    let character_string = vec![FIRST, CALL_GLOBAL, END];
+    let global = vec![vec![FIRST, CALL_LOCAL, RETURN]];
+    let locals = vec![vec![vec![RETURN]]];
+    let mut calls = Calls::default();
+    let flow = follow(&mut calls, character_string, global, locals, 0);
+    assert_eq!(ok!(flow), Flow::EndCharacter);
+    assert_eq!(calls.0.len(), 2);
+    assert_eq!(calls.0[&glyph][&0], (1, Routine::Global(0)));
+    assert_eq!(calls.0[&Routine::Global(0)][&0], (1, Routine::Local(0, 0)));
+
+    // The operand of the call in the subroutine is pushed by the character string.
+    let character_string = vec![FIRST + 1, FIRST, CALL_LOCAL, END];
+    let locals = vec![vec![vec![CALL_LOCAL, RETURN], vec![RETURN]]];
+    let flow = follow(&mut Calls::default(), character_string, vec![], locals, 0);
+    assert_eq!(ok!(flow), Flow::Unsupported);
+
+    // The global subroutine calls a local one, which depends on the font dictionary.
+    let character_string = vec![FIRST, CALL_GLOBAL, END];
+    let global = vec![vec![FIRST, CALL_LOCAL, RETURN]];
+    let locals = vec![vec![vec![RETURN]], vec![vec![RETURN]]];
+    let mut calls = Calls::default();
+    for (dictionary_id, expected) in [Flow::EndCharacter, Flow::Unsupported]
+        .into_iter()
+        .enumerate()
+    {
+        let flow = follow(
+            &mut calls,
+            character_string.clone(),
+            global.clone(),
+            locals.clone(),
+            dictionary_id,
+        );
+        assert_eq!(ok!(flow), expected);
+    }
+
+    // An accented character composed with endchar refers to glyphs.
+    let character_string = vec![139, 139, 139, 139, END];
+    let flow = follow(
+        &mut Calls::default(),
+        character_string,
+        vec![],
+        vec![vec![]],
+        0,
+    );
+    assert!(flow.is_err());
+}
 
 #[test]
 fn character_sets() {

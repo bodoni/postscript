@@ -7,7 +7,7 @@ use crate::Result;
 use crate::compact1::character_set::{self, range};
 use crate::compact1::encoding;
 use crate::compact1::font_set::character_id_keyed;
-use crate::compact1::font_set::routine::{Flow, Routine, Routines, State};
+use crate::compact1::font_set::routine::{Flow, Operand, Routine, Routines, Visitor};
 use crate::compact1::font_set::{Record, Table};
 use crate::compact1::index::STANDARD_STRING_COUNT;
 use crate::compact1::{CharacterSet, Encoding, GlyphID, Number, Operations, Operator, StringID};
@@ -30,6 +30,11 @@ const STRING_OPERATORS: [Operator; 10] = [
     Operator::RegistryOrderingSupplement,
     Operator::FontName,
 ];
+
+// The subroutine calls found in each routine keyed by the start of the operand, with its end
+// and the routine called.
+#[derive(Default)]
+struct Calls(BTreeMap<Routine, BTreeMap<usize, (usize, Routine)>>);
 
 impl Table {
     /// Remap glyphs and return whether any glyph remains.
@@ -108,6 +113,28 @@ impl Table {
         prune_strings(self)?;
         prune_subroutines(self)?;
         Ok(count > 0)
+    }
+}
+
+impl Visitor for Calls {
+    fn call(&mut self, caller: Routine, operand: &Operand, callee: Routine) -> Result<bool> {
+        // The operand is rewritten where the call is.
+        if operand.routine != caller {
+            return Ok(false);
+        }
+        // A routine reached from glyphs with different local subroutines can call different
+        // ones with the same operand.
+        let calls = self.0.entry(caller).or_default();
+        Ok(*calls.entry(operand.start).or_insert((operand.end, callee)) == (operand.end, callee))
+    }
+
+    fn operator(&mut self, operator: type2::Operator, operands: usize, _: &[u8]) -> Result<()> {
+        // The seac form: an optional width, two offsets, and the codes of two glyphs in the
+        // standard encoding.
+        if let (type2::Operator::EndCharacter, 4 | 5) = (operator, operands) {
+            raise!("found an accented character composed with endchar (seac)");
+        }
+        Ok(())
     }
 }
 
@@ -274,24 +301,19 @@ fn prune_subroutines(table: &mut Table) -> Result<()> {
             (vec![0; count], vec![&record.subroutines.0.data[..]])
         }
     };
-    let mut routines = Routines {
+    let routines = Routines {
         character_strings: &table.character_strings[0].0.data,
         global: &table.subroutines.0.data,
         locals,
-        calls: BTreeMap::new(),
     };
+    let mut calls = Calls::default();
     // All character strings are followed, even after an unsupported one, so that each is checked.
     let mut supported = true;
     for (glyph_id, dictionary_id) in dictionary_ids.iter().copied().enumerate() {
         if dictionary_id as usize >= routines.locals.len() {
             raise!("found a reference to a font dictionary that does not exist");
         }
-        let flow = routines.follow(
-            Routine::CharacterString(glyph_id),
-            dictionary_id as usize,
-            &mut State::default(),
-            0,
-        )?;
+        let flow = routines.follow(glyph_id, dictionary_id as usize, &mut calls)?;
         if let Flow::Unsupported = flow {
             supported = false;
         }
@@ -300,7 +322,7 @@ fn prune_subroutines(table: &mut Table) -> Result<()> {
         return Ok(());
     }
 
-    let calls = routines.calls;
+    let calls = calls.0;
     let kept = calls
         .values()
         .flat_map(|calls| calls.values().map(|(_, routine)| *routine))
