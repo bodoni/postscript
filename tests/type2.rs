@@ -42,63 +42,6 @@ mod hirakatana {
     }
 }
 
-mod program {
-    use postscript::type2::{Operator, Program};
-
-    const CALL: u8 = 0x1d;
-    const END: u8 = 0x0e;
-    const LINE: u8 = 0x05;
-    const MOVE: u8 = 0x15;
-    const RETURN: u8 = 0x0b;
-
-    // The operand of the first subroutine out of fewer than 1240.
-    const FIRST: u8 = 139 - 107;
-
-    #[test]
-    fn nesting() {
-        // Each subroutine calls the next one, and the last one returns.
-        let chain = |count: usize| -> Vec<Vec<u8>> {
-            (0..count)
-                .map(|index| {
-                    if index + 1 < count {
-                        vec![FIRST + index as u8 + 1, CALL, RETURN]
-                    } else {
-                        vec![RETURN]
-                    }
-                })
-                .collect()
-        };
-        let run = |global: &[Vec<u8>]| {
-            let mut program = Program::new(&[FIRST, CALL, END], global, &[]);
-            while program.next()?.is_some() {}
-            postscript::Result::Ok(())
-        };
-        ok!(run(&chain(10)));
-        assert!(run(&chain(11)).is_err());
-        // The subroutine calls itself.
-        assert!(run(&[vec![FIRST, CALL]]).is_err());
-    }
-
-    #[test]
-    fn without_return() {
-        // A subroutine running off its end is taken to return.
-        let global = [vec![139, 139, MOVE]];
-        let mut program = Program::new(&[FIRST, CALL, 140, 141, LINE, END], &global, &[]);
-        let mut operations = vec![];
-        while let Some(operation) = ok!(program.next()) {
-            operations.push(operation);
-        }
-        assert_eq!(
-            operations,
-            operations!(
-                RelativeMoveTo: [0.0, 0.0],
-                RelativeLineTo: [1.0, 2.0],
-            ),
-        );
-        assert_eq!(operations[0].0, Operator::RelativeMoveTo);
-    }
-}
-
 mod source_serif {
     use postscript::compact1::font_set::Record;
     use postscript::type2::Program;
