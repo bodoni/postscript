@@ -27,8 +27,6 @@ macro_rules! get(
 pub mod character_id_keyed;
 pub mod character_name_keyed;
 
-// TODO: Make use of it in the font set.
-#[allow(dead_code)]
 mod flatten;
 mod routine;
 mod subset;

@@ -6,6 +6,7 @@ mod tests;
 use std::io::Cursor;
 
 use crate::Result;
+use crate::compact1::font_set::{Record, Table, character_id_keyed};
 use crate::tape::Read;
 use crate::type2;
 
@@ -68,7 +69,41 @@ struct State {
     stems: usize,
 }
 
-impl Routines<'_> {
+impl<'l> Routines<'l> {
+    // Return the routines of the first font of a font set with the font dictionary of each
+    // glyph.
+    pub fn new(table: &'l Table) -> Result<(Self, Vec<usize>)> {
+        let count = table.character_strings[0].data.len();
+        let (dictionary_ids, locals) = match &table.records[0] {
+            Record::CharacterIDKeyed(record) => (
+                dictionary_ids(&record.encoding, count),
+                record
+                    .dictionaries
+                    .iter()
+                    .map(|dictionary| &dictionary.subroutines.0.data[..])
+                    .collect::<Vec<_>>(),
+            ),
+            Record::CharacterNameKeyed(record) => {
+                (vec![0; count], vec![&record.subroutines.0.data[..]])
+            }
+        };
+        if dictionary_ids
+            .iter()
+            .any(|dictionary_id| *dictionary_id as usize >= locals.len())
+        {
+            raise!("found a reference to a font dictionary that does not exist");
+        }
+        let routines = Self {
+            character_strings: &table.character_strings[0].0.data,
+            global: &table.subroutines.0.data,
+            locals,
+        };
+        Ok((
+            routines,
+            dictionary_ids.into_iter().map(usize::from).collect(),
+        ))
+    }
+
     // Follow a character string as executed given the font dictionary of its glyph.
     pub fn follow<T: Visitor>(
         &self,
@@ -189,6 +224,31 @@ impl Routines<'_> {
             if let EndCharacter = operator {
                 return Ok(Flow::EndCharacter);
             }
+        }
+    }
+}
+
+// Return the font dictionaries of the glyphs.
+pub fn dictionary_ids(value: &character_id_keyed::encoding::Record, count: usize) -> Vec<u8> {
+    match value {
+        character_id_keyed::encoding::Record::Format0(value) => value.dictionary_ids.clone(),
+        character_id_keyed::encoding::Record::Format3(value) => {
+            let mut values = vec![0; count];
+            for (index, range) in value.ranges.iter().enumerate() {
+                let end = value
+                    .ranges
+                    .get(index + 1)
+                    .map(|range| range.first_glyph_id)
+                    .unwrap_or(value.glyph_count) as usize;
+                for value in values
+                    .iter_mut()
+                    .take(end.min(count))
+                    .skip(range.first_glyph_id as usize)
+                {
+                    *value = range.dictionary_id;
+                }
+            }
+            values
         }
     }
 }

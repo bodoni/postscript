@@ -1,5 +1,6 @@
 mod character_id_keyed;
 mod character_name_keyed;
+mod flatten;
 mod subset;
 
 #[test]

@@ -172,7 +172,7 @@ fn dictionaries(set: &FontSet) -> Vec<String> {
 
 // Return the font dictionaries of the glyphs, which are zero for fonts not keyed by character
 // identifiers.
-fn dictionary_ids(set: &FontSet, count: usize) -> Vec<u8> {
+pub fn dictionary_ids(set: &FontSet, count: usize) -> Vec<u8> {
     let Record::CharacterIDKeyed(record) = &set.records[0] else {
         return vec![0; count];
     };
@@ -202,7 +202,7 @@ fn name(set: &FontSet, value: StringID) -> String {
 }
 
 // Execute the character string of a glyph, and return the operations and the width.
-fn program(
+pub fn program(
     set: &FontSet,
     glyph_id: usize,
     dictionary_id: u8,

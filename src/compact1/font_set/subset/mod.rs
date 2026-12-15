@@ -7,7 +7,9 @@ use crate::Result;
 use crate::compact1::character_set::{self, range};
 use crate::compact1::encoding;
 use crate::compact1::font_set::character_id_keyed;
-use crate::compact1::font_set::routine::{Flow, Operand, Routine, Routines, Visitor};
+use crate::compact1::font_set::routine::{
+    Flow, Operand, Routine, Routines, Visitor, dictionary_ids,
+};
 use crate::compact1::font_set::{Record, Table};
 use crate::compact1::index::STANDARD_STRING_COUNT;
 use crate::compact1::{CharacterSet, Encoding, GlyphID, Number, Operations, Operator, StringID};
@@ -190,31 +192,6 @@ fn character_set(string_ids: &[StringID]) -> CharacterSet {
     }
 }
 
-// Return the font dictionaries of the glyphs.
-fn dictionary_ids(value: &character_id_keyed::encoding::Record, count: usize) -> Vec<u8> {
-    match value {
-        character_id_keyed::encoding::Record::Format0(value) => value.dictionary_ids.clone(),
-        character_id_keyed::encoding::Record::Format3(value) => {
-            let mut values = vec![0; count];
-            for (index, range) in value.ranges.iter().enumerate() {
-                let end = value
-                    .ranges
-                    .get(index + 1)
-                    .map(|range| range.first_glyph_id)
-                    .unwrap_or(value.glyph_count) as usize;
-                for value in values
-                    .iter_mut()
-                    .take(end.min(count))
-                    .skip(range.first_glyph_id as usize)
-                {
-                    *value = range.dictionary_id;
-                }
-            }
-            values
-        }
-    }
-}
-
 // Keep the values at the given indices.
 fn keep<T>(values: Vec<T>, indices: &BTreeSet<u8>) -> Vec<T> {
     values
@@ -287,34 +264,12 @@ fn prune_strings(table: &mut Table) -> Result<()> {
 // Keep only the subroutines that the character strings call, directly or not, renumbered in
 // order, and rewrite the calls.
 fn prune_subroutines(table: &mut Table) -> Result<()> {
-    let count = table.character_strings[0].data.len();
-    let (dictionary_ids, locals) = match &table.records[0] {
-        Record::CharacterIDKeyed(record) => (
-            dictionary_ids(&record.encoding, count),
-            record
-                .dictionaries
-                .iter()
-                .map(|dictionary| &dictionary.subroutines.0.data[..])
-                .collect::<Vec<_>>(),
-        ),
-        Record::CharacterNameKeyed(record) => {
-            (vec![0; count], vec![&record.subroutines.0.data[..]])
-        }
-    };
-    let routines = Routines {
-        character_strings: &table.character_strings[0].0.data,
-        global: &table.subroutines.0.data,
-        locals,
-    };
+    let (routines, dictionary_ids) = Routines::new(table)?;
     let mut calls = Calls::default();
     // All character strings are followed, even after an unsupported one, so that each is checked.
     let mut supported = true;
-    for (glyph_id, dictionary_id) in dictionary_ids.iter().copied().enumerate() {
-        if dictionary_id as usize >= routines.locals.len() {
-            raise!("found a reference to a font dictionary that does not exist");
-        }
-        let flow = routines.follow(glyph_id, dictionary_id as usize, &mut calls)?;
-        if let Flow::Unsupported = flow {
+    for (glyph_id, dictionary_id) in dictionary_ids.into_iter().enumerate() {
+        if let Flow::Unsupported = routines.follow(glyph_id, dictionary_id, &mut calls)? {
             supported = false;
         }
     }
